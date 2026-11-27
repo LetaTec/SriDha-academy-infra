@@ -3,10 +3,19 @@ import { transaction } from '../../db/client.js';
 import { logger } from '../../logging/logger.js';
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import { PAYMENT_PROVIDER, type PaymentGateway } from './gateway.js';
-import { applyPaymentEvent, EVENT_SOURCE } from './payments.lifecycle.js';
+import {
+  applyPaymentEvent,
+  EVENT_OUTCOME,
+  EVENT_SOURCE,
+} from './payments.lifecycle.js';
+import {
+  recordProviderRefunds,
+  syncPaymentRefundsFromGateway,
+} from './payments.providerRefunds.js';
 import {
   listUnsettledPaymentsBefore,
   setPaymentExpired,
+  upsertPaymentRefundSync,
 } from './payments.repository.js';
 
 // Razorpay auto-captures authorised payments for up to 3 days by default,
@@ -51,6 +60,27 @@ export const expireStalePayments = async (
           (item.status === 'refunded' && item.captured === true),
       );
       if (captured) {
+        // Refunded at Razorpay (in full or in part): its refunds are read
+        // before anything is decided, and if they cannot be read the
+        // payment is left for the next run (never captured or expired on
+        // half the facts)
+        const refundedAtRazorpay =
+          captured.status === 'refunded' ||
+          (captured.amountRefundedPaise ?? 0) > 0;
+        let providerRefunds: Awaited<
+          ReturnType<PaymentGateway['fetchPaymentRefunds']>
+        > = [];
+        if (refundedAtRazorpay) {
+          try {
+            providerRefunds = await gateway.fetchPaymentRefunds(captured.id);
+          } catch {
+            providerRefunds = null;
+          }
+        }
+        if (providerRefunds === null) {
+          result.skipped += 1;
+          continue;
+        }
         const applied = await applyPaymentEvent(context, {
           provider: PAYMENT_PROVIDER.razorpay,
           source: EVENT_SOURCE.fetch,
@@ -60,14 +90,51 @@ export const expireStalePayments = async (
           providerOrderId: captured.orderId,
           amountPaise: captured.amountPaise,
           currency: captured.currency,
+          // A "refunded" payment without an amount is treated as refunded
+          // in full
+          providerAmountRefundedPaise: refundedAtRazorpay
+            ? (captured.amountRefundedPaise ?? captured.amountPaise)
+            : (captured.amountRefundedPaise ?? null),
           payload: {
             id: captured.id,
             order_id: captured.orderId,
             amount: captured.amountPaise,
             currency: captured.currency,
             status: captured.status,
+            captured: captured.captured ?? null,
+            amount_refunded: captured.amountRefundedPaise ?? null,
           },
         });
+        if (
+          refundedAtRazorpay &&
+          (applied.outcome === EVENT_OUTCOME.applied ||
+            applied.outcome === EVENT_OUTCOME.capturedThenRefunded)
+        ) {
+          const recorded =
+            providerRefunds.length > 0
+              ? await recordProviderRefunds(
+                  context,
+                  captured.id,
+                  providerRefunds,
+                )
+              : { recorded: 0, rejected: 0 };
+          if (recorded.rejected === 0) {
+            await upsertPaymentRefundSync(context.db, {
+              paymentId,
+              syncedAt: context.now().toISOString(),
+              refundsFound: providerRefunds.length,
+            });
+          }
+        } else if (applied.outcome === EVENT_OUTCOME.capturedThenRefunded) {
+          // Refund webhook or prior refund record existed even without
+          // amount_refunded on the payment summary; pull provider refunds now
+          await syncPaymentRefundsFromGateway(
+            context,
+            gateway,
+            paymentId,
+            captured.id,
+          );
+        }
         if (applied.outcome === 'APPLIED') result.captured += 1;
         continue;
       }

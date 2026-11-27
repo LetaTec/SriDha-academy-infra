@@ -22,9 +22,14 @@ import {
   lockApprovalsForIssuance,
 } from './invoicing.activation.js';
 import {
+  countUnmatchedRefundEvents,
+  sumPaymentRefunds,
+} from '../../payments/payments.repository.js';
+import {
   allocateInvoiceNumber,
   clearIssuanceFailure,
   countDeferredIssuances,
+  findCapturedRefundException,
   findInvoiceByPaymentId,
   findPaymentForInvoiceUpdate,
   hasUninvoiceableException,
@@ -65,8 +70,11 @@ export const INVOICE_INELIGIBLE = {
   approvalChanged: 'APPROVAL_CHANGED',
   // Owner decision: a payment with a payment exception (paid twice, or for
   // a batch that was full or closed) is not invoiced while it is open, nor
-  // when it was resolved without a seat being supplied
+  // when it was resolved without a seat being supplied; refunded payments
+  // (in full or in part) are never invoiced until credit-note support exists
   openPaymentException: 'PAYMENT_EXCEPTION_NOT_INVOICEABLE',
+  fullyRefunded: 'PAYMENT_FULLY_REFUNDED',
+  partiallyRefunded: 'PAYMENT_PARTIALLY_REFUNDED',
 } as const;
 
 export type InvoiceIneligibleReason =
@@ -279,6 +287,35 @@ export const issueInvoiceForPayment = async (
     throw new InvoiceIneligibleError(
       INVOICE_INELIGIBLE.testPayment,
       `Payment ${paymentId} is a test-mode payment`,
+    );
+  }
+  const paymentRefunds = await sumPaymentRefunds(tx, paymentId);
+  const amountPaise = Number(payment.amount_paise);
+  const unmatchedRefunds = payment.provider_payment_id
+    ? await countUnmatchedRefundEvents(tx, String(payment.provider_payment_id))
+    : 0;
+  const capturedRefundException = await findCapturedRefundException(
+    tx,
+    paymentId,
+  );
+  if (
+    paymentRefunds.processed >= amountPaise ||
+    paymentRefunds.active >= amountPaise ||
+    capturedRefundException?.details?.fullyRefunded === true
+  ) {
+    throw new InvoiceIneligibleError(
+      INVOICE_INELIGIBLE.fullyRefunded,
+      `Payment ${paymentId} has been refunded in full and cannot be invoiced`,
+    );
+  }
+  if (
+    paymentRefunds.active > 0 ||
+    unmatchedRefunds > 0 ||
+    capturedRefundException
+  ) {
+    throw new InvoiceIneligibleError(
+      INVOICE_INELIGIBLE.partiallyRefunded,
+      `Payment ${paymentId} has a partial or pending refund and cannot be invoiced until credit-note support exists`,
     );
   }
   if (await hasUninvoiceableException(tx, paymentId)) {

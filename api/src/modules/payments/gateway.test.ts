@@ -302,9 +302,49 @@ describe('Razorpay deadlines', () => {
       status: 'captured',
       amountPaise: 12900,
       currency: 'INR',
-      // Razorpay sent no captured flag here; it is never invented
+      // Razorpay sent no captured flag or amount_refunded here; they are never invented
       captured: null,
+      amountRefundedPaise: null,
     });
+  });
+
+  it('parses amount_refunded only when it is a non-negative safe integer', async () => {
+    stubFetch(() =>
+      json(200, {
+        id: 'pay_1',
+        order_id: 'order_1',
+        status: 'refunded',
+        amount: 12900,
+        currency: 'INR',
+        captured: true,
+        amount_refunded: 5000,
+      }),
+    );
+    assert.deepEqual(await quick().fetchPayment('pay_1'), {
+      id: 'pay_1',
+      orderId: 'order_1',
+      status: 'refunded',
+      amountPaise: 12900,
+      currency: 'INR',
+      captured: true,
+      amountRefundedPaise: 5000,
+    });
+
+    stubFetch(() =>
+      json(200, {
+        id: 'pay_2',
+        order_id: 'order_2',
+        status: 'captured',
+        amount: 12900,
+        currency: 'INR',
+        captured: true,
+        amount_refunded: -10,
+      }),
+    );
+    assert.equal(
+      (await quick().fetchPayment('pay_2'))?.amountRefundedPaise,
+      null,
+    );
   });
 
   it('keeps the refund idempotency key on a retry after a timeout, and logs no credentials', async () => {

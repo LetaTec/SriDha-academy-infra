@@ -15,12 +15,17 @@ import { ENROLMENT_STATUS } from '../enrolments/enrolments.service.js';
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import { enqueuePaymentConfirmationEmails } from '../outbox/outbox.service.js';
 import {
+  findPaymentByIdForUpdate,
   findPaymentByOrderIdForUpdate,
   findPaymentByProviderPaymentIdForUpdate,
   findRefundByIdForUpdate,
   findRefundsForProvider,
+  hasSeatBlockingException,
   insertPaymentEvent,
+  countUnmatchedRefundEvents,
+  findSeatOfPayment,
   insertPaymentException,
+  sumPaymentRefunds,
   lockSeatForCapture,
   PAYMENT_EXCEPTION_KIND,
   type PaymentExceptionKind,
@@ -70,6 +75,7 @@ export const EVENT_OUTCOME = {
   capturedForConfirmedSeat: 'CAPTURED_FOR_CONFIRMED_SEAT',
   capturedForFullBatch: 'CAPTURED_FOR_FULL_BATCH',
   capturedForUnavailableBatch: 'CAPTURED_FOR_UNAVAILABLE_BATCH',
+  capturedThenRefunded: 'CAPTURED_THEN_REFUNDED',
 } as const;
 
 type EventOutcome = (typeof EVENT_OUTCOME)[keyof typeof EVENT_OUTCOME];
@@ -87,6 +93,10 @@ export type PaymentEvent = {
   currency: string | null;
   failureCode?: string | null;
   failureReason?: string | null;
+  // How much Razorpay reports refunded on the payment, when the event
+  // carries it (its own payment record); a capture with money already
+  // refunded never confirms a seat
+  providerAmountRefundedPaise?: number | null;
   // Present for refund.* events
   // Exactly as the provider sent it, unchecked: see refundEvidence.ts
   refund?: RawRefundEvidence;
@@ -162,6 +172,40 @@ const recordRefundException = async (
     },
     at: new Date(timestamp),
   });
+};
+
+// Owner decision: a confirmed seat whose payment has been refunded in full
+// is never revoked automatically (the student may have attended). It
+// becomes a payment exception for staff to decide; once per payment.
+export const flagRefundAfterConfirmedSeat = async (
+  tx: DatabaseClient,
+  paymentId: string,
+  timestamp: string,
+) => {
+  await findPaymentByIdForUpdate(tx, paymentId);
+  const seat = await findSeatOfPayment(tx, paymentId);
+  if (
+    !seat ||
+    seat.payment_status !== PAYMENT_STATUS.paid ||
+    seat.status !== ENROLMENT_STATUS.confirmed ||
+    (await hasSeatBlockingException(tx, paymentId))
+  ) {
+    return false;
+  }
+  const refunds = await sumPaymentRefunds(tx, paymentId);
+  const amountPaise = Number(seat.amount_paise);
+  if (refunds.processed < amountPaise) return false;
+  const recorded = await insertPaymentException(tx, {
+    paymentId,
+    providerPaymentId: seat.provider_payment_id,
+    kind: PAYMENT_EXCEPTION_KIND.refundedAfterSeatConfirmed,
+    details: { amountPaise, processedRefundsPaise: refunds.processed },
+    createdAt: timestamp,
+  });
+  if (recorded) {
+    logger.error('payments.refund_after_seat_confirmed', { paymentId });
+  }
+  return recorded;
 };
 
 // A refund Razorpay reports: one finance staff requested (matched by its id
@@ -342,6 +386,9 @@ const applyRefundEvent = async (
       },
       timestamp,
     );
+    if (status === 'PROCESSED') {
+      await flagRefundAfterConfirmedSeat(tx, paymentId, timestamp);
+    }
     return {
       outcome: stale ? EVENT_OUTCOME.ignoredStale : EVENT_OUTCOME.applied,
       paymentId,
@@ -398,6 +445,9 @@ const applyRefundEvent = async (
     },
     at: new Date(timestamp),
   });
+  if (status === 'PROCESSED') {
+    await flagRefundAfterConfirmedSeat(tx, paymentId, timestamp);
+  }
   return { outcome: EVENT_OUTCOME.applied, paymentId };
 };
 
@@ -616,6 +666,43 @@ const applyTransition = async (
       providerPaymentId: event.providerPaymentId,
     });
     return EVENT_OUTCOME.capturedForConfirmedSeat;
+  }
+
+  // Money already refunded when this capture is processed (Razorpay says
+  // so on its payment record, a refund is on record here, or a refund
+  // webhook arrived before the payment was known by its Razorpay id): the
+  // payment is recorded, the seat is not confirmed, staff decide. Owner
+  // decision: a partial refund is treated the same way.
+  const providerRefundedPaise = event.providerAmountRefundedPaise ?? 0;
+  const refundsOnRecord = await sumPaymentRefunds(tx, paymentId);
+  const unmatchedRefundEvents = providerPaymentId
+    ? await countUnmatchedRefundEvents(tx, providerPaymentId)
+    : 0;
+  if (
+    providerRefundedPaise > 0 ||
+    refundsOnRecord.active > 0 ||
+    unmatchedRefundEvents > 0
+  ) {
+    const amountPaise = Number(payment.amount_paise);
+    const refundedPaise = Math.max(
+      providerRefundedPaise,
+      refundsOnRecord.active,
+    );
+    await recordException(PAYMENT_EXCEPTION_KIND.capturedThenRefunded, {
+      enrolmentId,
+      preRegistrationId: payment.pre_registration_id ?? null,
+      amountPaise,
+      providerRefundedPaise: event.providerAmountRefundedPaise ?? null,
+      refundsOnRecordPaise: refundsOnRecord.active,
+      unmatchedRefundEvents,
+      // null when only an unmatched refund event is known
+      fullyRefunded: refundedPaise > 0 ? refundedPaise >= amountPaise : null,
+    });
+    logger.error('payments.capture_after_refund', {
+      paymentId,
+      providerPaymentId: event.providerPaymentId,
+    });
+    return EVENT_OUTCOME.capturedThenRefunded;
   }
 
   if (enrolmentId !== null) {

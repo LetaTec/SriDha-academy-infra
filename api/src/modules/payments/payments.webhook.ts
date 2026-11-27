@@ -26,6 +26,12 @@ const webhookEventSchema = z.object({
             order_id: z.string().nullable().optional(),
             amount: z.number(),
             currency: z.string().optional(),
+            amount_refunded: z
+              .number()
+              .int()
+              .nonnegative()
+              .nullable()
+              .optional(),
             error_code: z.string().nullable().optional(),
             error_description: z.string().nullable().optional(),
           }),
@@ -138,6 +144,7 @@ export const createRazorpayWebhookHandler =
       providerOrderId: payment?.order_id ?? null,
       amountPaise: payment?.amount ?? null,
       currency: payment?.currency ?? null,
+      providerAmountRefundedPaise: payment?.amount_refunded ?? null,
       failureCode: payment?.error_code ?? null,
       failureReason: payment?.error_description ?? null,
       // A dispute event can also carry the payment entity; the dispute

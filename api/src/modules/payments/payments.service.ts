@@ -38,9 +38,11 @@ import {
 import type { PaymentGateway } from './gateway.js';
 import {
   applyPaymentEvent,
+  EVENT_OUTCOME,
   EVENT_SOURCE,
   PAYMENT_STATUS,
 } from './payments.lifecycle.js';
+import { syncPaymentRefundsFromGateway } from './payments.providerRefunds.js';
 import {
   findBatchForPurchase,
   findPaymentById,
@@ -577,23 +579,55 @@ export const verifyPayment = async (
 
   const remote = await gateway.fetchPayment(input.providerPaymentId);
   if (remote) {
-    await applyPaymentEvent(context, {
+    const isCapturedOrRefundedCapture =
+      remote.status === 'captured' ||
+      (remote.status === 'refunded' && remote.captured === true);
+    const refundedAtRazorpay =
+      remote.status === 'refunded' || (remote.amountRefundedPaise ?? 0) > 0;
+
+    const applied = await applyPaymentEvent(context, {
       provider: gateway.provider,
       source: EVENT_SOURCE.fetch,
-      eventId: `fetch:${remote.id}:${remote.status}`,
-      eventType: `payment.${remote.status}`,
+      eventId: isCapturedOrRefundedCapture
+        ? `fetch:${remote.id}:captured`
+        : `fetch:${remote.id}:${remote.status}`,
+      eventType: isCapturedOrRefundedCapture
+        ? 'payment.captured'
+        : `payment.${remote.status}`,
       providerPaymentId: remote.id,
       providerOrderId: remote.orderId,
       amountPaise: remote.amountPaise,
       currency: remote.currency,
+      providerAmountRefundedPaise: refundedAtRazorpay
+        ? (remote.amountRefundedPaise ?? remote.amountPaise)
+        : (remote.amountRefundedPaise ?? null),
       payload: {
         id: remote.id,
         order_id: remote.orderId,
         amount: remote.amountPaise,
         currency: remote.currency,
         status: remote.status,
+        captured: remote.captured ?? null,
+        amount_refunded: remote.amountRefundedPaise ?? null,
       },
     });
+
+    if (
+      isCapturedOrRefundedCapture &&
+      (applied.outcome === EVENT_OUTCOME.applied ||
+        applied.outcome === EVENT_OUTCOME.capturedThenRefunded) &&
+      (refundedAtRazorpay ||
+        applied.outcome === EVENT_OUTCOME.capturedThenRefunded)
+    ) {
+      // Best effort: if Razorpay refunds endpoint cannot be read right now,
+      // CAPTURED_THEN_REFUNDED is already open and the finance job retries.
+      await syncPaymentRefundsFromGateway(
+        context,
+        gateway,
+        input.paymentId,
+        remote.id,
+      );
+    }
 
     // The confirmation email was queued in the capture transaction; the
     // outbox worker sends it. Nothing here waits for the email provider.

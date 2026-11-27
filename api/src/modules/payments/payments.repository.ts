@@ -324,11 +324,356 @@ export const findPaymentSeatStatus = async (
   return row?.status ? String(row.status) : null;
 };
 
+// Refunds on record for a payment: processed, and any that did not fail
+export const sumPaymentRefunds = async (
+  db: DatabaseClient,
+  paymentId: string,
+) => {
+  const row = await db.get<{
+    processed: string | number | null;
+    active: string | number | null;
+  }>(
+    `SELECT
+       COALESCE(SUM(amount_paise) FILTER (WHERE status = 'PROCESSED'), 0) AS processed,
+       COALESCE(SUM(amount_paise) FILTER (WHERE status <> 'FAILED'), 0) AS active
+     FROM payment_refunds WHERE payment_id = $1`,
+    [paymentId],
+  );
+  return {
+    processed: Number(row?.processed ?? 0),
+    active: Number(row?.active ?? 0),
+  };
+};
+
+// Refund webhooks that arrived before this payment was known by its
+// Razorpay id (stored as UNKNOWN_PAYMENT, matched by that id) and have
+// not yet been imported into payment_refunds
+export const countUnmatchedRefundEvents = async (
+  db: DatabaseClient,
+  providerPaymentId: string,
+) =>
+  Number(
+    (
+      await db.get<{ n: string | number }>(
+        `SELECT COUNT(*) AS n FROM payment_events e
+         WHERE e.provider_payment_id = $1
+           AND e.event_type IN ('refund.created', 'refund.processed', 'refund.failed')
+           AND e.outcome = 'UNKNOWN_PAYMENT'
+           AND (
+             e.payload->'refund'->>'id' IS NULL
+             OR NOT EXISTS (
+               SELECT 1 FROM payment_refunds r
+               WHERE r.provider_refund_id = e.payload->'refund'->>'id'
+             )
+           )`,
+        [providerPaymentId],
+      )
+    )?.n ?? 0,
+  );
+
+// The seat a payment is for and its status (enrolment or pre-registration)
+export const findSeatOfPayment = async (
+  db: DatabaseClient,
+  paymentId: string,
+) =>
+  db.get<{
+    status: string | null;
+    amount_paise: string | number;
+    payment_status: string;
+    provider_payment_id: string | null;
+  }>(
+    `SELECT COALESCE(e.status, r.status) AS status, p.amount_paise,
+            p.status AS payment_status, p.provider_payment_id
+     FROM payments p
+     LEFT JOIN enrolments e ON e.id = p.enrolment_id
+     LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     WHERE p.id = $1`,
+    [paymentId],
+  );
+
+// Paid payments refunded in full whose seat is still confirmed and not yet
+// flagged for staff
+// Payments whose payment-exception history proves this payment itself did
+// not confirm the seat it points to (for example a duplicate payment for
+// an already-confirmed seat, or a capture into a full/unavailable batch not
+// later resolved as SEAT_CONFIRMED). Never flag those for confirmed-seat
+// revocation or let SEAT_REVOKED cancel another payment's confirmed seat.
+const SEAT_BLOCKED_EXCEPTION_CLAUSE = `EXISTS (
+  SELECT 1 FROM payment_exceptions b
+  WHERE b.payment_id = p.id
+    AND b.kind IN (
+      'CAPTURED_FOR_CONFIRMED_SEAT',
+      'CAPTURED_FOR_FULL_BATCH',
+      'CAPTURED_FOR_UNAVAILABLE_BATCH',
+      'CAPTURED_THEN_REFUNDED'
+    )
+    AND (b.status = 'OPEN' OR b.resolution IS DISTINCT FROM 'SEAT_CONFIRMED')
+)`;
+
+export const hasSeatBlockingException = async (
+  db: DatabaseClient,
+  paymentId: string,
+): Promise<boolean> =>
+  Boolean(
+    await db.get<{ found: number }>(
+      `SELECT 1 AS found FROM payments p
+       WHERE p.id = $1 AND ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
+       LIMIT 1`,
+      [paymentId],
+    ),
+  );
+
+export const listFullyRefundedConfirmedSeats = (db: DatabaseClient) =>
+  db.all<{ id: string; provider_payment_id: string | null }>(
+    `SELECT p.id, p.provider_payment_id FROM payments p
+     LEFT JOIN enrolments e ON e.id = p.enrolment_id
+     LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     WHERE p.status = 'PAID'
+       AND COALESCE(e.status, r.status) = 'CONFIRMED'
+       AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
+       AND (SELECT COALESCE(SUM(f.amount_paise), 0) FROM payment_refunds f
+            WHERE f.payment_id = p.id AND f.status = 'PROCESSED') >= p.amount_paise
+       AND NOT EXISTS (SELECT 1 FROM payment_exceptions x
+                       WHERE x.payment_id = p.id
+                         AND x.kind = 'REFUNDED_AFTER_SEAT_CONFIRMED')
+     ORDER BY p.paid_at
+     LIMIT 200`,
+  );
+
+// Payments needing immediate provider refund import: open
+// CAPTURED_THEN_REFUNDED exceptions not yet synced since creation, or paid
+// payments with unimported UNKNOWN_PAYMENT refund webhooks (closing the
+// concurrent capture/refund race without starving newer cases).
+export const listPaymentsAwaitingProviderRefunds = (
+  db: DatabaseClient,
+  limit = 50,
+) =>
+  db.all<{ id: string; provider_payment_id: string }>(
+    `SELECT DISTINCT p.id, p.provider_payment_id, p.created_at
+     FROM payments p
+     WHERE p.status = 'PAID'
+       AND p.provider = 'RAZORPAY'
+       AND p.provider_payment_id IS NOT NULL
+       AND (
+         EXISTS (
+           SELECT 1 FROM payment_exceptions x
+           WHERE x.payment_id = p.id
+             AND x.kind = 'CAPTURED_THEN_REFUNDED'
+             AND x.status = 'OPEN'
+             AND NOT EXISTS (
+               SELECT 1 FROM payment_refund_syncs s
+               WHERE s.payment_id = p.id
+                 AND s.synced_at >= x.created_at
+             )
+         )
+         OR EXISTS (
+           SELECT 1 FROM payment_events e
+           WHERE e.provider_payment_id = p.provider_payment_id
+             AND e.event_type IN ('refund.created', 'refund.processed', 'refund.failed')
+             AND e.outcome = 'UNKNOWN_PAYMENT'
+             AND (
+               e.payload->'refund'->>'id' IS NULL
+               OR NOT EXISTS (
+                 SELECT 1 FROM payment_refunds r
+                 WHERE r.provider_refund_id = e.payload->'refund'->>'id'
+               )
+             )
+         )
+       )
+     ORDER BY p.created_at ASC
+     LIMIT $1`,
+    [limit],
+  );
+
+export type FinanceJobCursor = {
+  jobName: string;
+  cursorPaidAt: string | null;
+  cursorPaymentId: string | null;
+  lastRunAt: string | null;
+};
+
+export const getFinanceJobCursor = async (
+  db: DatabaseClient,
+  jobName: string,
+): Promise<FinanceJobCursor | null> => {
+  const row = await db.get<Row>(
+    'SELECT * FROM finance_job_cursors WHERE job_name = $1',
+    [jobName],
+  );
+  if (!row) return null;
+  return {
+    jobName: String(row.job_name),
+    cursorPaidAt: row.cursor_paid_at
+      ? new Date(String(row.cursor_paid_at)).toISOString()
+      : null,
+    cursorPaymentId:
+      row.cursor_payment_id === null ? null : String(row.cursor_payment_id),
+    lastRunAt: row.last_run_at
+      ? new Date(String(row.last_run_at)).toISOString()
+      : null,
+  };
+};
+
+export const upsertFinanceJobCursor = (
+  db: DatabaseClient,
+  cursor: FinanceJobCursor & { updatedAt: string },
+) =>
+  db.query(
+    `INSERT INTO finance_job_cursors
+       (job_name, cursor_paid_at, cursor_payment_id, last_run_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (job_name) DO UPDATE SET
+       cursor_paid_at = EXCLUDED.cursor_paid_at,
+       cursor_payment_id = EXCLUDED.cursor_payment_id,
+       last_run_at = COALESCE(EXCLUDED.last_run_at, finance_job_cursors.last_run_at),
+       updated_at = EXCLUDED.updated_at`,
+    [
+      cursor.jobName,
+      cursor.cursorPaidAt,
+      cursor.cursorPaymentId,
+      cursor.lastRunAt,
+      cursor.updatedAt,
+    ],
+  );
+
+export const upsertPaymentRefundSync = (
+  db: DatabaseClient,
+  sync: { paymentId: string; syncedAt: string; refundsFound: number },
+) =>
+  db.query(
+    `INSERT INTO payment_refund_syncs (payment_id, synced_at, refunds_found)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (payment_id) DO UPDATE SET
+       synced_at = EXCLUDED.synced_at,
+       refunds_found = EXCLUDED.refunds_found`,
+    [sync.paymentId, sync.syncedAt, sync.refundsFound],
+  );
+
+export const findPaymentRefundSync = async (
+  db: DatabaseClient,
+  paymentId: string,
+) => {
+  const row = await db.get<{ synced_at: string; refunds_found: number }>(
+    'SELECT synced_at, refunds_found FROM payment_refund_syncs WHERE payment_id = $1',
+    [paymentId],
+  );
+  return row
+    ? {
+        syncedAt: new Date(String(row.synced_at)).toISOString(),
+        refundsFound: Number(row.refunds_found),
+      }
+    : null;
+};
+
+// Tier 1 (daily): eligible PAID Razorpay payments from the previous 90 days,
+// ordered by keyset (paid_at, id) so progress resumes safely across batches
+export const listRecentPaidPaymentsForRefundCheck = async (
+  db: DatabaseClient,
+  params: {
+    sinceIso: string;
+    cursorPaidAt: string | null;
+    cursorPaymentId: string | null;
+    limit: number;
+  },
+) =>
+  (
+    await db.all<{
+      id: string;
+      provider_payment_id: string;
+      paid_at: string | Date;
+    }>(
+      `SELECT p.id, p.provider_payment_id, p.paid_at
+       FROM payments p
+       WHERE p.status = 'PAID'
+         AND p.provider = 'RAZORPAY'
+         AND p.provider_payment_id IS NOT NULL
+         AND p.paid_at >= $1::timestamptz
+         AND NOT EXISTS (
+           SELECT 1 FROM payment_exceptions x
+           WHERE x.payment_id = p.id
+             AND x.kind = 'REFUNDED_AFTER_SEAT_CONFIRMED'
+         )
+         AND (
+           $2::timestamptz IS NULL
+           OR (p.paid_at, p.id) > ($2::timestamptz, $3::text)
+         )
+       ORDER BY p.paid_at ASC, p.id ASC
+       LIMIT $4`,
+      [
+        params.sinceIso,
+        params.cursorPaidAt,
+        params.cursorPaymentId,
+        params.limit,
+      ],
+    )
+  ).map(row => ({
+    id: String(row.id),
+    providerPaymentId: String(row.provider_payment_id),
+    paidAt: new Date(String(row.paid_at)).toISOString(),
+  }));
+
+// Tier 2 (historical): older PAID Razorpay payments with confirmed seats not
+// yet flagged as refunded, paginated progressively via persistent cursor
+export const listOlderConfirmedPaymentsForRefundCheck = async (
+  db: DatabaseClient,
+  params: {
+    beforeIso: string;
+    cursorPaidAt: string | null;
+    cursorPaymentId: string | null;
+    limit: number;
+  },
+) =>
+  (
+    await db.all<{
+      id: string;
+      provider_payment_id: string;
+      paid_at: string | Date;
+    }>(
+      `SELECT p.id, p.provider_payment_id, p.paid_at
+       FROM payments p
+       LEFT JOIN enrolments e ON e.id = p.enrolment_id
+       LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+       WHERE p.status = 'PAID'
+         AND p.provider = 'RAZORPAY'
+         AND p.provider_payment_id IS NOT NULL
+         AND p.paid_at < $1::timestamptz
+         AND COALESCE(e.status, r.status) = 'CONFIRMED'
+         AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
+         AND NOT EXISTS (
+           SELECT 1 FROM payment_exceptions x
+           WHERE x.payment_id = p.id
+             AND x.kind = 'REFUNDED_AFTER_SEAT_CONFIRMED'
+         )
+         AND (
+           $2::timestamptz IS NULL
+           OR (p.paid_at, p.id) > ($2::timestamptz, $3::text)
+         )
+       ORDER BY p.paid_at ASC, p.id ASC
+       LIMIT $4`,
+      [
+        params.beforeIso,
+        params.cursorPaidAt,
+        params.cursorPaymentId,
+        params.limit,
+      ],
+    )
+  ).map(row => ({
+    id: String(row.id),
+    providerPaymentId: String(row.provider_payment_id),
+    paidAt: new Date(String(row.paid_at)).toISOString(),
+  }));
+
 export const PAYMENT_EXCEPTION_KIND = {
   capturedForConfirmedSeat: 'CAPTURED_FOR_CONFIRMED_SEAT',
   capturedForFullBatch: 'CAPTURED_FOR_FULL_BATCH',
   // The batch was no longer open (inactive, upcoming or past its start)
   capturedForUnavailableBatch: 'CAPTURED_FOR_UNAVAILABLE_BATCH',
+  // Razorpay or our records show money refunded when the capture is
+  // processed (fully or partly): the seat is not confirmed
+  capturedThenRefunded: 'CAPTURED_THEN_REFUNDED',
+  // A confirmed seat whose payment was then refunded in full: kept until
+  // staff decide
+  refundedAfterSeatConfirmed: 'REFUNDED_AFTER_SEAT_CONFIRMED',
 } as const;
 
 export type PaymentExceptionKind =
@@ -351,6 +696,9 @@ export const insertPaymentException = async (
     [PAYMENT_EXCEPTION_KIND.capturedForFullBatch]: 'pex_full_batch_',
     [PAYMENT_EXCEPTION_KIND.capturedForUnavailableBatch]:
       'pex_unavailable_batch_',
+    [PAYMENT_EXCEPTION_KIND.capturedThenRefunded]: 'pex_captured_refunded_',
+    [PAYMENT_EXCEPTION_KIND.refundedAfterSeatConfirmed]:
+      'pex_refunded_after_seat_',
   }[exception.kind];
   const row = await tx.get<{ id: string }>(
     `INSERT INTO payment_exceptions
@@ -422,6 +770,19 @@ export const setPaymentEventOutcome = (
     'UPDATE payment_events SET outcome = $2, payment_id = $3 WHERE id = $1',
     [eventRowId, outcome, paymentId],
   );
+
+export const findPaymentEventOutcome = async (
+  db: DatabaseClient,
+  provider: string,
+  eventId: string,
+): Promise<string | null> => {
+  const row = await db.get<{ outcome: string }>(
+    `SELECT outcome FROM payment_events
+     WHERE provider = $1 AND event_id = $2`,
+    [provider, eventId],
+  );
+  return row ? String(row.outcome) : null;
+};
 
 export const findPaymentByProviderPaymentIdForUpdate = (
   db: DatabaseClient,

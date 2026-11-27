@@ -743,3 +743,88 @@ describe('migration 023: provider refund ids are never blank or padded', () => {
     }
   });
 });
+
+describe('migrations 033 and 034: payment exceptions and refund reconciliation state', () => {
+  it('033 and 034 preserve existing rows when upgrading from 032 and install reconciliation tables/constraints', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '033_payment_exceptions_refunds');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, role, created_at, updated_at)
+         VALUES ('u-mig-33', 'mig33@example.com', 'STUDENT', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO pre_registrations (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('pre-mig-33', 'u-mig-33', 'topic_accounts_gst_class_11', 'CONFIRMED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payments (
+           id, user_id, pre_registration_id, amount_paise, currency, provider, provider_order_id,
+           provider_payment_id, status, billing_name, billing_email,
+           billing_mobile, paid_at, created_at, updated_at
+         )
+         VALUES (
+           'p-mig-33', 'u-mig-33', 'pre-mig-33', 1000, 'INR', 'RAZORPAY', 'ord-mig-33',
+           'pay-mig-33', 'PAID', 'Mig User', 'mig33@example.com',
+           '+91 98765 43210', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+         VALUES ('ex-mig-33', 'p-mig-33', 'pay-mig-33', 'CAPTURED_FOR_FULL_BATCH', 'OPEN', '{}'::jsonb, '2026-10-01T00:00:00Z')`,
+      );
+
+      await runMigrations(db);
+
+      const keptPayment = await db.get<{ status: string }>(
+        `SELECT status FROM payments WHERE id = 'p-mig-33'`,
+      );
+      assert.equal(keptPayment?.status, 'PAID');
+      const keptException = await db.get<{ kind: string }>(
+        `SELECT kind FROM payment_exceptions WHERE id = 'ex-mig-33'`,
+      );
+      assert.equal(keptException?.kind, 'CAPTURED_FOR_FULL_BATCH');
+
+      // 033 adds CAPTURED_THEN_REFUNDED & REFUNDED_AFTER_SEAT_CONFIRMED kinds and NO_ACTION / SEAT_REVOKED resolutions
+      await db.query(
+        `INSERT INTO payment_exceptions (
+           id, payment_id, provider_payment_id, kind, status, resolution,
+           resolution_note, resolved_by, resolved_at, details, created_at
+         )
+         VALUES (
+           'ex-mig-33b', 'p-mig-33', 'pay-mig-33', 'CAPTURED_THEN_REFUNDED', 'RESOLVED',
+           'SEAT_REVOKED', 'Verified full refund', 'u-mig-33', '2026-10-02T00:00:00Z',
+           '{}'::jsonb, '2026-10-02T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `INSERT INTO payment_exceptions (
+           id, payment_id, provider_payment_id, kind, status, resolution,
+           resolution_note, resolved_by, resolved_at, details, created_at
+         )
+         VALUES (
+           'ex-mig-33c', 'p-mig-33', 'pay-mig-33', 'REFUNDED_AFTER_SEAT_CONFIRMED', 'RESOLVED',
+           'NO_ACTION', 'Kept confirmed seat', 'u-mig-33', '2026-10-02T00:00:00Z',
+           '{}'::jsonb, '2026-10-02T00:00:00Z'
+         )`,
+      );
+
+      // 034 creates finance_job_cursors, payment_refund_syncs, and payments_paid_at_id_idx
+      await db.query(
+        `INSERT INTO finance_job_cursors (job_name, cursor_paid_at, cursor_payment_id, last_run_at, updated_at)
+         VALUES ('refund_discovery_daily_90d', '2026-10-01T00:00:00Z', 'p-mig-33', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payment_refund_syncs (payment_id, synced_at, refunds_found)
+         VALUES ('p-mig-33', '2026-10-02T00:00:00Z', 0)`,
+      );
+      const idx = await db.get<{ indexname: string }>(
+        `SELECT indexname FROM pg_indexes WHERE indexname = 'payments_paid_at_id_idx'`,
+      );
+      assert.equal(idx?.indexname, 'payments_paid_at_id_idx');
+    } finally {
+      await db.close();
+    }
+  });
+});

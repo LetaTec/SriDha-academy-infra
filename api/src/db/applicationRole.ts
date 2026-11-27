@@ -24,6 +24,8 @@ export const NO_DELETE_TABLES = [
   'payment_events',
   'payment_refunds',
   'payment_exceptions',
+  'payment_refund_syncs',
+  'finance_job_cursors',
 ] as const;
 
 const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;

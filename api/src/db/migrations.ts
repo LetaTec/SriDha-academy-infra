@@ -1715,4 +1715,71 @@ export const MIGRATIONS: readonly Migration[] = [
           'CAPTURED_FOR_UNAVAILABLE_BATCH'));
     `,
   },
+  {
+    // Refunds made at Razorpay that this system learns about late:
+    // - CAPTURED_THEN_REFUNDED: a capture processed when Razorpay already
+    //   reports money refunded (fully or partly), or a refund is on record
+    //   for the payment: the payment is recorded, the seat is not confirmed;
+    // - REFUNDED_AFTER_SEAT_CONFIRMED: a confirmed seat whose payment was
+    //   then refunded in full: the seat is kept until staff decide.
+    // Staff can now also resolve with SEAT_REVOKED (the second kind only).
+    // All three checks gain values (supersets: every existing row passes).
+    // Replacing the payment_events check holds an exclusive lock on that
+    // table until this migration commits; lock_timeout fails the deploy
+    // rather than stalling webhooks.
+    // To undo: restore 032's lists (fails while rows use the new values).
+    id: '033_payment_exceptions_refunds',
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+      ALTER TABLE payment_events DROP CONSTRAINT payment_events_outcome_check;
+      ALTER TABLE payment_events ADD CONSTRAINT payment_events_outcome_check
+        CHECK (outcome IN ('APPLIED', 'IGNORED_STALE', 'REJECTED_MISMATCH',
+          'UNKNOWN_ORDER', 'UNKNOWN_PAYMENT', 'RECORDED',
+          'CAPTURED_FOR_CONFIRMED_SEAT', 'CAPTURED_FOR_FULL_BATCH',
+          'CAPTURED_FOR_UNAVAILABLE_BATCH', 'CAPTURED_THEN_REFUNDED'));
+      ALTER TABLE payment_exceptions DROP CONSTRAINT payment_exceptions_kind_check;
+      ALTER TABLE payment_exceptions ADD CONSTRAINT payment_exceptions_kind_check
+        CHECK (kind IN ('CAPTURED_FOR_CONFIRMED_SEAT', 'CAPTURED_FOR_FULL_BATCH',
+          'CAPTURED_FOR_UNAVAILABLE_BATCH', 'CAPTURED_THEN_REFUNDED',
+          'REFUNDED_AFTER_SEAT_CONFIRMED'));
+      ALTER TABLE payment_exceptions DROP CONSTRAINT payment_exceptions_resolution_check;
+      ALTER TABLE payment_exceptions ADD CONSTRAINT payment_exceptions_resolution_check
+        CHECK (resolution IN ('REFUNDED', 'SEAT_CONFIRMED', 'NO_ACTION',
+          'SEAT_REVOKED'));
+    `,
+  },
+  {
+    // Operational state for two-tier discovery of Razorpay refunds missed by
+    // webhooks:
+    // - finance_job_cursors: keyset checkpoint (paid_at, payment_id) and last
+    //   completed run timestamp for daily 90-day and paginated historical sweeps.
+    // - payment_refund_syncs: records when a payment's refunds were last read
+    //   cleanly from Razorpay, so staff seat confirmation on
+    //   CAPTURED_THEN_REFUNDED waits until provider refunds are reconciled.
+    // Additive only (new tables and a partial index on payments); lock_timeout
+    // prevents stalling live payment writes if a lock cannot be taken quickly.
+    // To undo: DROP INDEX IF EXISTS payments_paid_at_id_idx;
+    //   DROP TABLE IF EXISTS payment_refund_syncs, finance_job_cursors;
+    id: '034_refund_reconciliation_state',
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+      CREATE TABLE finance_job_cursors (
+        job_name TEXT PRIMARY KEY,
+        cursor_paid_at TIMESTAMPTZ,
+        cursor_payment_id TEXT,
+        last_run_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL
+      );
+
+      CREATE TABLE payment_refund_syncs (
+        payment_id TEXT PRIMARY KEY REFERENCES payments (id) ON DELETE RESTRICT,
+        synced_at TIMESTAMPTZ NOT NULL,
+        refunds_found INTEGER NOT NULL DEFAULT 0 CHECK (refunds_found >= 0)
+      );
+
+      CREATE INDEX payments_paid_at_id_idx
+        ON payments (paid_at, id)
+        WHERE status = 'PAID' AND provider = 'RAZORPAY' AND provider_payment_id IS NOT NULL;
+    `,
+  },
 ];

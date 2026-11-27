@@ -10,7 +10,10 @@ import { logger } from '../../logging/logger.js';
 import type { StaffActor } from '../auth/permissions.js';
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import { PAYMENT_PROVIDER, type PaymentGateway } from './gateway.js';
-import { PAYMENT_STATUS } from './payments.lifecycle.js';
+import {
+  flagRefundAfterConfirmedSeat,
+  PAYMENT_STATUS,
+} from './payments.lifecycle.js';
 import {
   findPaymentByIdForUpdate,
   findRefundById,
@@ -198,6 +201,7 @@ export const requestRefund = async (
     // reconciliation paths
     await transaction(context.db, async tx => {
       await lockRefundWithPayment(tx, paymentId, refundId);
+      const timestamp = context.now().toISOString();
       await updateRefundFromProvider(
         tx,
         created?.ok
@@ -219,8 +223,11 @@ export const requestRefund = async (
               failureReason:
                 result.outcome === 'rejected' ? result.reason : null,
             },
-        context.now().toISOString(),
+        timestamp,
       );
+      if (created?.ok && created.evidence.status === REFUND_STATUS.processed) {
+        await flagRefundAfterConfirmedSeat(tx, paymentId, timestamp);
+      }
     });
   }
 

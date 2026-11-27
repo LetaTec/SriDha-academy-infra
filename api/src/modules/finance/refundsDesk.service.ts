@@ -16,6 +16,7 @@ import {
 import { ApiError, ERROR_CODE } from '../../http/errors.js';
 import type { StaffActor } from '../auth/permissions.js';
 import type { PaymentGateway, ProviderRefund } from '../payments/gateway.js';
+import { flagRefundAfterConfirmedSeat } from '../payments/payments.lifecycle.js';
 import { toRefund } from '../payments/payments.refunds.js';
 import {
   REFUND_STATUS,
@@ -590,6 +591,14 @@ export const resolveRefundException = async (
         },
         at: now,
       });
+
+      if (input.action === 'CONFIRM_PROCESSED') {
+        await flagRefundAfterConfirmedSeat(
+          tx,
+          String(initialData.payment_id),
+          now.toISOString(),
+        );
+      }
 
       const updatedRow = await tx.get<Row>(
         `SELECT * FROM payment_refunds WHERE id = $1`,

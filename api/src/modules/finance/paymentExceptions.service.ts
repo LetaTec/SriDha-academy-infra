@@ -26,6 +26,11 @@ import {
   toDateOnly,
 } from '../catalogue/catalogue.repository.js';
 import {
+  countUnmatchedRefundEvents,
+  findPaymentRefundSync,
+  hasSeatBlockingException,
+} from '../payments/payments.repository.js';
+import {
   findBatchIdOfEnrolment,
   findEnrolmentStatusForUpdate,
   findPaymentExceptionForUpdate,
@@ -33,6 +38,7 @@ import {
   listPaymentExceptionRows,
   lockPayment,
   markPaymentExceptionResolved,
+  revokeSeat,
   sumRefunds,
 } from './paymentExceptions.repository.js';
 
@@ -46,7 +52,12 @@ import {
 // unconfirmed and nothing has been refunded, and it sends the student
 // (and finance) the usual confirmation.
 
-const RESOLUTIONS = ['REFUNDED', 'SEAT_CONFIRMED', 'NO_ACTION'] as const;
+const RESOLUTIONS = [
+  'REFUNDED',
+  'SEAT_CONFIRMED',
+  'NO_ACTION',
+  'SEAT_REVOKED',
+] as const;
 
 export const resolvePaymentExceptionSchema = z.strictObject({
   resolution: z.enum(RESOLUTIONS),
@@ -138,6 +149,11 @@ export const resolvePaymentException = async (
     const refunds = await sumRefunds(tx, paymentId);
 
     if (input.resolution === 'REFUNDED') {
+      if (String(row.kind) === 'REFUNDED_AFTER_SEAT_CONFIRMED') {
+        throw invalidResolution(
+          'A confirmed seat refunded in full can only be resolved with SEAT_REVOKED or NO_ACTION',
+        );
+      }
       if (refunds.processed < Number(row.amount_paise)) {
         throw invalidResolution(
           'Refund the full payment from the refunds desk first, and resolve this once Razorpay reports the refund processed',
@@ -146,12 +162,18 @@ export const resolvePaymentException = async (
     }
 
     if (input.resolution === 'SEAT_CONFIRMED') {
+      // A full batch, or (owner decision) a payment partly refunded before
+      // its capture was processed, after staff review; never a duplicate,
+      // a closed batch, an unreconciled refund, or a payment refunded in full
+      const kind = String(row.kind);
+      const amountPaise = Number(row.amount_paise);
       if (
-        String(row.kind) !== 'CAPTURED_FOR_FULL_BATCH' ||
+        (kind !== 'CAPTURED_FOR_FULL_BATCH' &&
+          kind !== 'CAPTURED_THEN_REFUNDED') ||
         row.enrolment_id === null
       ) {
         throw invalidResolution(
-          'Only a payment for a batch that was full can have its seat confirmed',
+          'Only a payment for a batch that was full, or one partly refunded, can have its seat confirmed',
         );
       }
       // The batch is locked like any seat change, and the seat must fit:
@@ -166,10 +188,59 @@ export const resolvePaymentException = async (
           'This seat is no longer waiting for confirmation (another payment may have confirmed it); refund this payment instead',
         );
       }
-      if (refunds.active > 0) {
+      if (kind === 'CAPTURED_FOR_FULL_BATCH' && refunds.active > 0) {
         throw invalidResolution(
           'This payment has a refund; a refunded payment cannot also confirm a seat',
         );
+      }
+      if (refunds.active >= amountPaise) {
+        throw invalidResolution(
+          'This payment has been refunded in full; it cannot confirm a seat',
+        );
+      }
+      if (kind === 'CAPTURED_THEN_REFUNDED') {
+        const details = (row.details ?? {}) as Record<string, unknown>;
+        const providerRefundedPaise =
+          typeof details.providerRefundedPaise === 'number'
+            ? details.providerRefundedPaise
+            : 0;
+        const providerPaymentId =
+          row.provider_payment_id === null
+            ? null
+            : String(row.provider_payment_id);
+        const unmatchedEvents = providerPaymentId
+          ? await countUnmatchedRefundEvents(tx, providerPaymentId)
+          : 0;
+        const sync = await findPaymentRefundSync(tx, paymentId);
+        const exceptionCreatedAt = toIso(row.created_at)!;
+        const syncedSinceException =
+          sync !== null &&
+          new Date(sync.syncedAt).getTime() >=
+            new Date(exceptionCreatedAt).getTime();
+
+        if (
+          details.fullyRefunded === true ||
+          providerRefundedPaise >= amountPaise
+        ) {
+          throw invalidResolution(
+            'This payment has been refunded in full; it cannot confirm a seat',
+          );
+        }
+        if (unmatchedEvents > 0) {
+          throw invalidResolution(
+            'Unmatched refund events remain for this payment; wait for refund reconciliation before confirming a seat',
+          );
+        }
+        if (refunds.active === 0 || providerRefundedPaise > refunds.active) {
+          throw invalidResolution(
+            'Provider refund reconciliation is incomplete; wait until Razorpay refunds are recorded before confirming a seat',
+          );
+        }
+        if (!syncedSinceException) {
+          throw invalidResolution(
+            'Provider refund reconciliation is incomplete; wait until Razorpay refunds are recorded after this exception before confirming a seat',
+          );
+        }
       }
       const taken = batch
         ? await countActiveEnrolmentsForBatch(
@@ -204,6 +275,41 @@ export const resolvePaymentException = async (
         paymentId,
         webOrigin: emails.webOrigin,
         financeEmails: emails.financeEmails,
+        timestamp,
+      });
+    }
+
+    if (input.resolution === 'SEAT_REVOKED') {
+      // Only for a confirmed seat whose payment was refunded in full: the
+      // staff decision to end the student's place (it frees the seat)
+      if (String(row.kind) !== 'REFUNDED_AFTER_SEAT_CONFIRMED') {
+        throw invalidResolution(
+          'Only a confirmed seat whose payment was refunded in full can be revoked',
+        );
+      }
+      if (refunds.processed < Number(row.amount_paise)) {
+        throw invalidResolution(
+          'This payment is no longer refunded in full; the seat cannot be revoked here',
+        );
+      }
+      if (await hasSeatBlockingException(tx, paymentId)) {
+        throw invalidResolution(
+          'This payment did not confirm the student seat and cannot revoke it',
+        );
+      }
+      if (row.enrolment_id !== null) {
+        const enrolmentId = String(row.enrolment_id);
+        const batchId = await findBatchIdOfEnrolment(tx, enrolmentId);
+        if (batchId) await lockBatchRow(tx, batchId);
+        await findEnrolmentStatusForUpdate(tx, enrolmentId);
+      }
+      await revokeSeat(tx, {
+        enrolmentId:
+          row.enrolment_id === null ? null : String(row.enrolment_id),
+        preRegistrationId:
+          row.pre_registration_id === null
+            ? null
+            : String(row.pre_registration_id),
         timestamp,
       });
     }

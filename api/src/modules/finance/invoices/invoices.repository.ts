@@ -162,12 +162,38 @@ export const listPaymentIdsAwaitingInvoice = async (
        AND s.id IS NULL
        AND (a.payment_id IS NULL OR a.next_attempt_at <= $2)
        -- Owner decision: no invoice while a payment exception is open, nor
-       -- after one was resolved without a seat (refunded, or no action):
-       -- nothing was supplied, and credit notes do not exist yet
+       -- after one was resolved without a seat (refunded, or no action),
+       -- nor for any payment with a refund (full or partial, pending or
+       -- processed, even after SEAT_CONFIRMED) until credit notes exist
        AND NOT EXISTS (
          SELECT 1 FROM payment_exceptions x
          WHERE x.payment_id = p.id
-           AND (x.status = 'OPEN' OR x.resolution IS DISTINCT FROM 'SEAT_CONFIRMED')
+           AND (
+             x.status = 'OPEN'
+             OR x.resolution IS DISTINCT FROM 'SEAT_CONFIRMED'
+             OR x.kind = 'CAPTURED_THEN_REFUNDED'
+           )
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM payment_refunds r
+         WHERE r.payment_id = p.id
+           AND r.status <> 'FAILED'
+       )
+       AND (
+         p.provider_payment_id IS NULL
+         OR NOT EXISTS (
+           SELECT 1 FROM payment_events e
+           WHERE e.provider_payment_id = p.provider_payment_id
+             AND e.event_type IN ('refund.created', 'refund.processed', 'refund.failed')
+             AND e.outcome = 'UNKNOWN_PAYMENT'
+             AND (
+               e.payload->'refund'->>'id' IS NULL
+               OR NOT EXISTS (
+                 SELECT 1 FROM payment_refunds r
+                 WHERE r.provider_refund_id = e.payload->'refund'->>'id'
+               )
+             )
+         )
        )
      ORDER BY COALESCE(a.attempts, 0) ASC, p.paid_at ASC, p.id ASC
      LIMIT $3`,
@@ -378,7 +404,7 @@ export const findInvoiceByNumber = async (
 };
 
 // Whether a payment has a payment exception that keeps it from being
-// invoiced: still open, or resolved without a seat being supplied
+// invoiced: still open, resolved without a seat, or capture-after-refund
 export const hasUninvoiceableException = async (
   db: DatabaseClient,
   paymentId: string,
@@ -387,8 +413,23 @@ export const hasUninvoiceableException = async (
     await db.get<{ id: string }>(
       `SELECT id FROM payment_exceptions
        WHERE payment_id = $1
-         AND (status = 'OPEN' OR resolution IS DISTINCT FROM 'SEAT_CONFIRMED')
+         AND (
+           status = 'OPEN'
+           OR resolution IS DISTINCT FROM 'SEAT_CONFIRMED'
+           OR kind = 'CAPTURED_THEN_REFUNDED'
+         )
        LIMIT 1`,
       [paymentId],
     ),
+  );
+
+export const findCapturedRefundException = (
+  db: DatabaseClient,
+  paymentId: string,
+) =>
+  db.get<{ details: Record<string, unknown> | null }>(
+    `SELECT details FROM payment_exceptions
+     WHERE payment_id = $1 AND kind = 'CAPTURED_THEN_REFUNDED'
+     LIMIT 1`,
+    [paymentId],
   );

@@ -220,10 +220,12 @@ export type ResolveRefundExceptionRequestBody = {
 export type PaymentExceptionKind =
   | 'CAPTURED_FOR_CONFIRMED_SEAT'
   | 'CAPTURED_FOR_FULL_BATCH'
-  | 'CAPTURED_FOR_UNAVAILABLE_BATCH';
+  | 'CAPTURED_FOR_UNAVAILABLE_BATCH'
+  | 'CAPTURED_THEN_REFUNDED'
+  | 'REFUNDED_AFTER_SEAT_CONFIRMED';
 
 export type PaymentExceptionResolution =
-  'REFUNDED' | 'SEAT_CONFIRMED' | 'NO_ACTION';
+  'REFUNDED' | 'SEAT_CONFIRMED' | 'NO_ACTION' | 'SEAT_REVOKED';
 
 export type PaymentException = {
   id: string;

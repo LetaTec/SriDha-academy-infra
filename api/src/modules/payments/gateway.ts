@@ -24,6 +24,8 @@ export type ProviderPayment = {
   // payment may have been captured and refunded, or only authorised and
   // refunded automatically; only the first was ever a sale.
   captured?: boolean | null;
+  // How much Razorpay has refunded on it, in paise (null when not given)
+  amountRefundedPaise?: number | null;
 };
 
 export type PaymentGateway = {
@@ -99,6 +101,7 @@ type RazorpayPayment = {
   amount: number;
   currency: string;
   captured?: boolean;
+  amount_refunded?: number;
 };
 
 const toProviderPayment = (payment: RazorpayPayment): ProviderPayment => ({
@@ -108,6 +111,12 @@ const toProviderPayment = (payment: RazorpayPayment): ProviderPayment => ({
   amountPaise: payment.amount,
   currency: payment.currency,
   captured: typeof payment.captured === 'boolean' ? payment.captured : null,
+  amountRefundedPaise:
+    typeof payment.amount_refunded === 'number' &&
+    Number.isSafeInteger(payment.amount_refunded) &&
+    payment.amount_refunded >= 0
+      ? payment.amount_refunded
+      : null,
 });
 
 const basicAuth = (keyId: string, keySecret: string) =>

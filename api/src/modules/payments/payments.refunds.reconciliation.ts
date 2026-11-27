@@ -7,6 +7,7 @@ import {
   type PaymentGateway,
   type ProviderRefund,
 } from './gateway.js';
+import { flagRefundAfterConfirmedSeat } from './payments.lifecycle.js';
 import {
   describeReported,
   exceptionField,
@@ -389,6 +390,7 @@ export const reconcilePendingRefunds = async (
             },
             at: now,
           });
+          await flagRefundAfterConfirmedSeat(tx, paymentId, timestamp);
 
           return true;
         });

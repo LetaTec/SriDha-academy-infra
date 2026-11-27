@@ -104,3 +104,28 @@ export const markPaymentExceptionResolved = (
       resolution.resolvedAt,
     ],
   );
+
+// Ends a confirmed seat or pre-registration (staff decision after a full
+// refund); only a confirmed one changes
+export const revokeSeat = async (
+  tx: DatabaseClient,
+  seat: {
+    enrolmentId: string | null;
+    preRegistrationId: string | null;
+    timestamp: string;
+  },
+) => {
+  if (seat.enrolmentId) {
+    await tx.query(
+      `UPDATE enrolments SET status = 'CANCELLED', updated_at = $2
+       WHERE id = $1 AND status = 'CONFIRMED'`,
+      [seat.enrolmentId, seat.timestamp],
+    );
+  } else if (seat.preRegistrationId) {
+    await tx.query(
+      `UPDATE pre_registrations SET status = 'CANCELLED', updated_at = $2
+       WHERE id = $1 AND status = 'CONFIRMED'`,
+      [seat.preRegistrationId, seat.timestamp],
+    );
+  }
+};
