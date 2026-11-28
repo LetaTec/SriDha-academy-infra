@@ -1343,6 +1343,7 @@ The independent Phase 2.1-R3.1 audit accepted the R3 fix (`AUDIT-2.1-R2-01`, des
 - **Date**: `2026-11-18`
 - **Decision Title**: Close the four items the independent R3.3 audit left open before a reviewed pull request
 - **Status**: Implemented & Locally Verified (awaiting independent review; not committed)
+- **Update 2026-11-28**: Superseded status. The work of this entry reached `main` with pull request #35 (`feat/finance-platform`, merged 2026-11-23, merge commit `6b1a506`); the "not committed" in the status line above is history.
 
 ### 1. Decisions
 
@@ -1379,6 +1380,7 @@ Two low-priority edge cases found by the independent review are left for a follo
 - **Date**: `2026-11-25`
 - **Decision Title**: Make emailed codes and links safe when the provider fails, refuse a half-configured mailer, fix a test-fixture clock drift, update Sentry, and document Render's PostgreSQL 16 role membership
 - **Status**: Implemented & Locally Verified (branch `chore/production-readiness`; not committed, not deployed)
+- **Update 2026-11-28**: Superseded status. This work is now committed on branch `chore/production-readiness`: commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; `cbbfc19`, `2132e06` and `91b1335` (later hardening, see DEC-036 to DEC-038) are local only and not pushed. Nothing is deployed to production; "uncommitted" and "not pushed" in the status line above describe 2026-11-27 and earlier.
 
 ### 1. Context / Problem
 
@@ -1413,6 +1415,7 @@ Production started with `RESEND_API_KEY` set but `MAIL_TRANSPORT` unset, so emai
 - **Date**: `2026-11-25`
 - **Decision Title**: Replace instant sign-up with a two-step, emailed-code sign-up that cannot be used to take over a checkout buyer's account
 - **Status**: Implemented & Locally Verified (branch `chore/production-readiness`; not committed, not deployed; awaiting owner review)
+- **Update 2026-11-28**: Superseded status. This work is now committed on branch `chore/production-readiness`: commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; `cbbfc19`, `2132e06` and `91b1335` (later hardening, see DEC-036 to DEC-038) are local only and not pushed. Nothing is deployed to production; "uncommitted" and "not pushed" in the status line above describe 2026-11-27 and earlier.
 
 ### 1. Context / Problem
 
@@ -1468,6 +1471,7 @@ A password-less buyer record is only safe if no-one can attach credentials to it
 - **Date**: `2026-11-27`
 - **Decision Title**: Lock the batch for every seat change, re-check capacity at capture, and turn captures that cannot confirm a seat into durable payment exceptions
 - **Status**: Implemented & Locally Verified (branch `chore/production-readiness`; not committed, not deployed)
+- **Update 2026-11-28**: Superseded status. This work is now committed on branch `chore/production-readiness`: commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; `cbbfc19`, `2132e06` and `91b1335` (later hardening, see DEC-036 to DEC-038) are local only and not pushed. Nothing is deployed to production; "uncommitted" and "not pushed" in the status line above describe 2026-11-27 and earlier.
 
 ### 1. Context / Problem
 
@@ -1517,6 +1521,7 @@ Paid money must never be lost, a batch must never be silently over-filled, and e
 - **Date**: `2026-11-27`
 - **Decision Title**: Give the finance copy its own template and content, send all payment email from the outbox worker only, time out Resend calls, and escape email HTML
 - **Status**: Implemented & Locally Verified (branch `chore/production-readiness`; not committed, not deployed)
+- **Update 2026-11-28**: Superseded status. This work is now committed on branch `chore/production-readiness`: commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; `cbbfc19`, `2132e06` and `91b1335` (later hardening, see DEC-036 to DEC-038) are local only and not pushed. Nothing is deployed to production; "uncommitted" and "not pushed" in the status line above describe 2026-11-27 and earlier.
 
 ### 1. Context / Problem
 
@@ -1555,6 +1560,7 @@ Each recipient should get only their own message. Payment and webhook responses 
 - **Date**: `2026-11-27`
 - **Decision Title**: Remove `POST /api/auth/register`; the verified sign-up is the only way to create a student account
 - **Status**: Implemented & Locally Verified (owner decision; not committed, not deployed)
+- **Update 2026-11-28**: Superseded status. This work is now committed on branch `chore/production-readiness`: commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; `cbbfc19`, `2132e06` and `91b1335` (later hardening, see DEC-036 to DEC-038) are local only and not pushed. Nothing is deployed to production; "uncommitted" and "not pushed" in the status line above describe 2026-11-27 and earlier.
 
 ### 1. Context / Problem
 
@@ -1586,6 +1592,7 @@ No route may create a usable account without proof of the email.
 - **Date**: `2026-11-27`
 - **Decision Title**: Bound every Razorpay call; apply checkout's batch rule at capture; never invoice a payment with an open payment exception
 - **Status**: Implemented & Locally Verified (not committed, not deployed)
+- **Update 2026-11-28**: Superseded status. This work is now committed on branch `chore/production-readiness`: commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; `cbbfc19`, `2132e06` and `91b1335` (later hardening, see DEC-036 to DEC-038) are local only and not pushed. Nothing is deployed to production; "uncommitted" and "not pushed" in the status line above describe 2026-11-27 and earlier.
 
 ### 1. Context / Problem
 
@@ -1623,3 +1630,145 @@ Payment requests must not hang, and a payment must never silently produce an inv
 - **Verified:**
   - In-memory and real-PostgreSQL tests, including a capture racing a batch being deactivated.
   - Removing each guard made its test fail.
+
+## DEC-036: Refund and Payment-Exception Policies in Commit `cbbfc19` (Recorded Retroactively)
+
+- **Decision ID**: `DEC-036`
+- **Date**: `2026-11-28` (policies implemented 2026-11-27 in `cbbfc19`; this entry was written afterwards)
+- **Decision Title**: Record the refund, exception and invoice-exclusion policies that `cbbfc19` put into code without a decision entry
+- **Status**: Implemented, committed locally (`cbbfc19`), not pushed. **These are engineering defaults that the owner has not yet confirmed.** Code comments in `payments.lifecycle.ts`, `paymentExceptions.service.ts`, `invoices.repository.ts` and `invoices.service.ts` call them "owner decision"; no owner decision is recorded for them in this file. Owner confirmation pending for items 1 to 5 (see `OWNER_DECISIONS_REQUIRED.md`).
+
+### 1. Context / Problem
+
+Refunds made at Razorpay, outside this system or late, left three cases without a rule: a capture that arrives when the money is already (partly) refunded; a confirmed seat whose payment is later refunded; and invoicing of a payment that has a refund. `cbbfc19` ("harden refund discovery, exception gating, and invoice exclusions") coded an answer to each. Those answers shape what students keep and what staff must decide, so they are recorded here. Verified in source: `api/src/modules/payments/payments.lifecycle.ts:183` and `:731-735`, `api/src/modules/finance/paymentExceptions.service.ts:61-80` and `:229-235`, `api/src/modules/finance/invoices/invoices.repository.ts:164-167`, `api/src/modules/finance/invoices/invoices.service.ts:71-74`.
+
+### 2. Decision(s)
+
+1. **A partial refund before capture is treated like a full one.** When a capture is processed and Razorpay already reports money refunded, or a refund is on record, or a refund event arrived before the payment was known, the payment is recorded, the seat is **not** confirmed, and a `CAPTURED_THEN_REFUNDED` exception opens for staff.
+2. **A full processed refund after a confirmed seat never revokes the seat automatically.** It opens `REFUNDED_AFTER_SEAT_CONFIRMED` (once per payment and kind). Only processed refunds count: a pending refund may still fail, a failed one never moved money. (A partial refund after a confirmed seat was added by DEC-038.)
+3. **`SEAT_REVOKED` is a staff action only, and only for `REFUNDED_AFTER_SEAT_CONFIRMED`.** It needs the `manageRefunds` permission, the seat to be `CONFIRMED`, processed refunds covering the full amount, and no seat-blocking exception on the payment. Migration `033` added the resolution.
+4. **`SEAT_CONFIRMED` is allowed on a `CAPTURED_THEN_REFUNDED` exception when the academy still holds the money:** processed refunds below the amount, none pending, no unmatched refund events and a clean refund sync after the exception opened. The same seat, batch and capacity gates apply as for any seat confirmation. (Reconciliation of refunds by background jobs is migration `034`.)
+5. **No invoice for any payment that has a refund, until credit notes exist.** The invoice job and the issuing service skip a payment with a refund in any state except `FAILED` (full or partial, pending or processed, even after `SEAT_CONFIRMED`), and any payment with a `CAPTURED_THEN_REFUNDED` exception, an open exception, or an exception resolved other than `SEAT_CONFIRMED`. This broadens DEC-035 item 4 (which covered open exceptions and resolutions of refunded or no action only). Invoicing is off in any case (`INVOICING_ENABLED=false`).
+
+### 3. Alternatives Considered
+
+- **Revoking a seat automatically after a full refund.** Rejected in the code comment: the student may have attended, so staff decide.
+- **Confirming the seat when only part of the payment was refunded before capture.** Not chosen: the amount actually held is unclear until staff review.
+- **Invoicing refunded payments for the net amount.** Not chosen: it needs credit-note support and a CA decision.
+
+### 4. Reason
+
+Money and seats must not diverge silently; every case that is not clearly a sale is handed to a person with an audit trail, and no tax document is issued for a sale that was undone.
+
+### 5. Consequences / Trade-offs
+
+- A student whose payment was partly refunded before capture waits for staff, even if they should keep the seat.
+- A refunded student keeps counting toward batch capacity until staff revoke the seat.
+- A partially refunded payment can never be invoiced in this release; once invoicing is activated, credit notes are needed first.
+- Migrations `033` and `034` are additive; their lock impact and undo steps are in `docs/milestone-a-security-payment-integrity.md`.
+- Tests: `providerRefunds.test.ts`, `providerRefunds.postgres.test.ts` and the migration tests were added in `cbbfc19` (Verified in source: `git show --stat cbbfc19`). This documentation task did not re-run them.
+
+## DEC-037: Authentication Hardening (Phase 4.1): Separate Rate Limits, Staff Sign-In by Link Only, Atomic Reset
+
+- **Decision ID**: `DEC-037`
+- **Date**: `2026-11-28`
+- **Decision Title**: One rate limiter per endpoint, failed-attempt counting for login, staff sign-in only by emailed link, role changes end sessions, and a reset code can be claimed once
+- **Status**: Implemented, committed locally (`2132e06`), not pushed. Owner confirmation pending for: the staff authentication policy (item 3), whether sessions should survive a staff-to-staff role change (item 4), and the deploy-time proxy setting (consequences).
+
+### 1. Context / Problem
+
+The Phase 3 audit (D4, D5, D13) found:
+
+- the password-reset limiter was mounted by prefix, so it also counted `/password-reset/confirm`, and the same instance sat on `/admin-sign-in`: five junk reset requests blocked a staff sign-in link;
+- every login counted toward the budget, so students behind one shared IP could lock each other out;
+- a student promoted to staff kept password login and a 30-day session;
+- two simultaneous confirmations of one reset code both succeeded.
+
+### 2. Decision(s)
+
+1. **Rate limiters.** Every flow has its own limiter instance, mounted with an exact-path `api.post` (Verified in source: `api/src/app/app.ts:312-325`): `/auth/login`, `/auth/change-password`, `/auth/sign-up`, `/auth/sign-up/confirm`, `/auth/password-reset`, `/auth/password-reset/confirm`, `/auth/admin-sign-in`, `/auth/admin-sign-in/confirm`; `/enquiries` and `/payments` are mounted by prefix. Login and change-password use `skipSuccessfulRequests`, so only failed attempts spend the budget (10 per 15 minutes per IP). The other windows are unchanged at 15 minutes. `trust proxy` is unchanged (`1`).
+2. **Atomic reset.** Password-reset confirm claims the code with `UPDATE ... WHERE used_at IS NULL` inside the transaction before the password changes; the loser gets `INVALID_RESET_TOKEN` (Verified in source: `auth.service.ts`, `markPasswordResetTokenUsed` result checked).
+3. **Staff sign in by emailed link only.** Password login and change-password treat a staff role (`SUPER_ADMIN`, `FINANCE_ADMIN`, `OPERATIONS_ADMIN`) like a missing password: the dummy-hash path, so the response and timing equal an unknown email (same generic 401). Password hashes are not touched.
+4. **Any role change deletes that user's sessions** in the same transaction (`changeRole` in `roles.ts`), and the number is recorded as `sessionsRevoked` in the `ROLE_GRANTED` / `ROLE_REVOKED` audit entry. This also applies to staff-to-staff changes.
+
+### 3. Alternatives Considered
+
+- **Letting staff keep passwords with a second factor.** Not built; the link is the existing mechanism.
+- **Clearing the password hash on promotion.** Not done: it would be a data change, and the hash simply stops working while the account is staff.
+- **Keeping sessions across staff-to-staff role changes.** Not chosen by default (simplest and safest); the owner may prefer otherwise.
+
+### 4. Reason
+
+A role change must not leave a session with powers it was not issued for, one flow's traffic must not spend another flow's budget, and a one-time code must be one-time under concurrency.
+
+### 5. Consequences / Trade-offs
+
+- **A demoted staff member's old password hash becomes usable again** (login is refused only while the role is staff). Whoever demotes an account should know that.
+- Brute-force protection is unchanged, but a legitimate student who succeeds does not consume budget.
+- **Rate limits are per IP and in memory.** Behind Cloudflare's proxy (orange cloud) `trust proxy` must be `2` or every visitor shares one address; with one Render hop it is `1`. See `docs/deployment.md` section 4.
+- Tests added: `rateLimits`, `staffPassword`, concurrent confirm (in-memory and real PostgreSQL) and an updated promotion test (Verified in source: `git show --stat 2132e06`). This documentation task did not re-run them.
+
+## DEC-038: Payment Reconciliation Hardening (Phase 4.1): Failed Refunds, Seat Revoke, Quarantine
+
+- **Decision ID**: `DEC-038`
+- **Date**: `2026-11-28`
+- **Decision Title**: Judge exceptions on current refund state, lock seat revocation, sweep failed payments that were captured, quarantine payments reconciliation cannot settle, and judge webhook money rather than failing the request
+- **Status**: Implemented, committed locally (`91b1335`), not pushed; migration `035_payment_hardening` not yet applied to production. Owner confirmation pending for: the default that a failed refund never counts as money moved (D1), `PARTIAL_REFUND_AFTER_SEAT_CONFIRMED` being acknowledge-only (D11), whether staff need a manual quarantine release, the neutral wording of `CHECKOUT_UNAVAILABLE` (D8), and whether the Razorpay account can capture two attempts on one order (N1).
+
+### 1. Context / Problem
+
+The Phase 3 audit (defects D1 to D3, D7 to D12 and the duplicate-capture trace) found dead ends and silent losses:
+
+- a `CAPTURED_THEN_REFUNDED` exception could never be resolved once its refund failed, because decisions read a snapshot taken when the exception opened (D1);
+- `SEAT_REVOKED` neither locked the seat nor checked how many rows changed (D2);
+- a payment recorded `FAILED` that Razorpay later captured (UPI retry on one order) was never found (D3);
+- a second capture on an already paid order was dropped silently (N1);
+- one payment whose refunds could not be read blocked a whole reconciliation tier (D10);
+- pre-registration checkout could reset a `CONFIRMED` registration (D7);
+- checkout told a caller whether an email had already paid (D8);
+- a refund-sync database error after capture turned verify into a 500 (D9);
+- an unusable money field in a webhook failed the whole request with 400 (D12);
+- a partial refund after a confirmed seat raised no exception (D11).
+
+### 2. Decision(s)
+
+1. **D1: decisions rest on current state.** Resolutions judge `payment_refunds` now: processed (money returned), pending (`PENDING` or `REQUIRES_REVIEW`, blocks), failed (never moved money). The frozen details written when the exception opened are history, not input. The transition table is the top comment of `paymentExceptions.service.ts` (copied in `docs/payment-operations.md`). A clean refund sync after the exception opened is required for `SEAT_CONFIRMED` on `CAPTURED_THEN_REFUNDED`.
+2. **D2: `SEAT_REVOKED`** locks the batch and the seat, requires the seat to be `CONFIRMED` and exactly one changed row; otherwise `409 PAYMENT_EXCEPTION_SEAT_CHANGED` and nothing is resolved. The audit entry names the seat it changed.
+3. **D11: a new kind `PARTIAL_REFUND_AFTER_SEAT_CONFIRMED`** (processed refunds above zero but below the amount, on a confirmed seat). Staff can only acknowledge it (`NO_ACTION`); the seat is never revoked automatically.
+4. **D3: an hourly bounded sweep** (`reconcileFailedPayments`) asks Razorpay about payments recorded `FAILED` within 7 days, older than 1 hour, at most every 6 hours, 100 per run. Exactly one captured payment on the order is applied through the normal idempotent capture path; several apply nothing and are logged and audited. Razorpay unreachable counts as a failed attempt.
+5. **N1: a second capture on an already paid order** is audited (`DUPLICATE_CAPTURE_ON_ORDER`) instead of dropped.
+6. **D10: `payment_reconciliation_attempts` and quarantine.** Failures are counted per payment and task (`REFUND_SYNC`, `FAILED_CAPTURE_CHECK`) with backoff. A refund sync is quarantined after 5 consecutive failures; an unreadable one (Razorpay unreachable) must also have been failing for a day. Staff list them at `GET /api/finance/reconciliation-quarantine` (`viewPayments`). A quarantined payment no longer blocks a sweep; nothing releases it automatically.
+7. **D7:** pre-registration checkout locks the row (`FOR UPDATE`) and a guarded update cannot reset a `CONFIRMED` registration.
+8. **D8:** checkout answers a neutral `409 CHECKOUT_UNAVAILABLE`, with no internal ids and without saying whether the email has paid or a payment is under review.
+9. **D9:** a failure in the refund sync after a capture can no longer make verify answer 500.
+10. **D12:** webhook money fields are judged; unusable values are stored as `REJECTED_MISMATCH` and nothing is applied, instead of `400`. Only `payment.authorized`, `payment.captured`, `payment.failed` and `order.paid` are judged this way; for refund and dispute events the payment entity is context only.
+11. **Migration `035_payment_hardening`:** `payment_exceptions.kind` gains the new value (a superset), one new table with a partial index, `lock_timeout = 10s`. Additive; no existing row is rewritten.
+
+### 3. Alternatives Considered
+
+- **Letting a failed refund auto-resolve the exception.** Not chosen: staff still decide, but they can now.
+- **Retrying a failing payment for ever.** Rejected: it blocks a tier (D10).
+- **Releasing quarantined payments automatically.** Not built: an owner question.
+
+### 4. Reason
+
+A hand-off to staff must always be resolvable, a payment that Razorpay captured must never be lost to a missed webhook, and one bad payment must not stop the sweeps for the rest.
+
+### 5. Consequences / Trade-offs
+
+- **Checkout hides the "under review" message** behind a neutral one; a student with a payment under review sees "unavailable" and must contact the team (owner wording decision).
+- A quarantined payment is re-read once a week (up to 20 per run) and staff can retry one at once with `POST /api/finance/reconciliation-quarantine/:paymentId/retry` (added after the independent review; see section 6 below).
+- **Migration 035** takes a brief share lock on `payments` for the foreign key; `lock_timeout` fails the deploy instead of stalling live payment writes. To undo: `DROP TABLE payment_reconciliation_attempts;` and restore 033's kind list (fails while a row uses the new kind). Do not revert in production; fix forward.
+- **No student notice** is sent when staff revoke a seat (not implemented).
+- Tests: `paymentHardening.test.ts` (in-memory), `paymentHardening.postgres.test.ts` (real PostgreSQL), finance job overlap guard and migration 035 upgrade (Verified in source: `git show --stat 91b1335`). This documentation task did not re-run them.
+
+### 6. Addendum (2026-11-28): fixes from the independent review of DEC-037 and DEC-038
+
+An adversarial review of commits `2132e06` and `91b1335` found no Critical issue and no authentication bypass. It confirmed two Medium findings; both were fixed with the failing test written first.
+
+- **Seat confirmed against a provider refund.** After the D1 change, a capture where Razorpay reported `amount_refunded` equal to the full amount, followed by a clean sync that found an empty refund list, let staff confirm the seat (reproduced). `SEAT_CONFIRMED` on `CAPTURED_THEN_REFUNDED` is now also refused when `details.providerRefundedPaise` is larger than the refunds on record (processed, pending and failed together). A refund that later failed still counts as on record, so the failed-refund cases DEC-038 set out to unblock stay resolvable.
+- **Quarantine had no way out.** A payment that was really refunded, whose refund data failed validation five times, would otherwise never be looked at again. The hourly job now re-reads up to 20 quarantined `REFUND_SYNC` payments once a week, and staff can retry one on demand (`manageRefunds`, audited as `RECONCILIATION_RETRY_REQUESTED`). A retry that fails again writes no new audit row.
+
+Smaller fixes: the password-reset role check now happens inside the transaction after the code is claimed; the failed-payment and stale-payment sweeps pause between Razorpay calls; an ambiguous multi-capture payment is audited once instead of at every recheck; `payment_reconciliation_attempts` is in `NO_DELETE_TABLES`; tests now prove the pre-registration row lock and the sweep exclusions by mutation.
+
+Not changed, left as owner decisions (see `OWNER_DECISIONS_REQUIRED.md`): the checkout response still differs between a held seat (409) and an open one (200 with an order), so the existence of a seat for an email can be inferred; and a real `payment.captured` event with an unusable money field is stored and acknowledged but applied only by the buyer's verify call or the 96-hour sweep.

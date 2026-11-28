@@ -1,6 +1,6 @@
 # Milestone A: security and payment integrity
 
-Branch `chore/production-readiness`, uncommitted. Nothing here is committed, pushed or deployed.
+Branch `chore/production-readiness`. **Status update 2026-11-28:** the work in this document is committed. Commits `8cb22ea`, `932f10a`, `79e6572` and `2f00ab7` are pushed to `origin`; the later hardening commits `cbbfc19`, `2132e06` and `91b1335` are local only and not pushed (DEC-036 to DEC-038). Nothing is deployed to production. The original sentence, "uncommitted", described 2026-11-27.
 
 | Step | Severity | Status            | Root cause                                             | Fix                                               | Tests                               | Independent review               |
 | :--- | :------- | :---------------- | :----------------------------------------------------- | :------------------------------------------------ | :---------------------------------- | :------------------------------- |
@@ -366,7 +366,7 @@ Every resolution needs a note and is written to the finance audit log. A resolve
 - **Before deploying:**
   - `MAIL_TRANSPORT=resend` is set (sign-up needs email; DEC-030).
   - Optionally, check `email_outbox` for PENDING or PROCESSING rows with template `payment_confirmation` and a `…:finance:` key (email review L1). If one was attempted before the deploy, Resend may refuse its retry under the same key because the body changed. It then ends `FAILED`, never duplicated.
-- **Migrations 028–031 run at start-up.** They are additive and take short locks. 030 rewrites a check constraint on `payment_events` (a brief exclusive lock).
+- **Migrations 028–035 run at start-up** (033 to 035 only once `cbbfc19` and `91b1335` are pushed and released). They are additive and take short locks. 030, 032 and 033 rewrite a check constraint on `payment_events` (a brief exclusive lock).
 - **Rolling back the code** leaves the new tables in place, which is harmless. Two things to know:
   - The old code cannot send `payment_finance_copy` rows: they fail after about 21 minutes and can be requeued by hand after redeploying.
   - The old code has no `/sign-up/confirm` step, so a rollback must include the website.
@@ -428,11 +428,14 @@ The payment-to-seat link is fixed when the order is created. The payment row poi
 ### No invoice while an exception is open, or resolved without a seat (owner decision)
 
 - The invoice job skips any payment with an open payment exception. It also skips payments whose exception was resolved as refunded or no action, because nothing was supplied and credit notes do not exist yet (review finding). Only a `SEAT_CONFIRMED` resolution makes a payment invoiceable again.
+- **Broadened in `cbbfc19` (DEC-036, engineering default pending owner confirmation):** no invoice either for any payment with a refund that has not failed (full or partial, pending or processed, even after `SEAT_CONFIRMED`), nor for any payment with a `CAPTURED_THEN_REFUNDED` exception even when resolved as `SEAT_CONFIRMED`, until credit notes exist. Verified in source: `invoices.repository.ts:164-186`, `invoices.service.ts:71-74`.
 - The issuing service refuses such payments too (`PAYMENT_EXCEPTION_NOT_INVOICEABLE`), as a second line of defence behind the job's query.
 - Once staff resolve the exception, the normal rules apply.
 - Invoicing itself stays off (`INVOICING_ENABLED=false`) until the owner and CA approve.
 
 ### Staff procedure for payment exceptions (no web screen in this release)
+
+> **Update 2026-11-28:** staff still use browser-console `fetch` calls, as below. Since `91b1335` they can also list payments that background reconciliation gave up on with `GET ${API}/finance/reconciliation-quarantine`. The full runbook, the resolution table and the safe order for refund cases are in `docs/payment-operations.md`.
 
 **Who:** a super admin or finance admin, signed in at `https://sridhaacademy.com/admin-sign-in` with the emailed link.
 
@@ -457,12 +460,13 @@ The payment-to-seat link is fixed when the order is created. The payment row poi
    - `CAPTURED_FOR_CONFIRMED_SEAT`: the student paid twice for one seat.
    - `CAPTURED_FOR_FULL_BATCH`: the payment arrived after the batch filled.
    - `CAPTURED_FOR_UNAVAILABLE_BATCH`: the batch was inactive, upcoming or already started.
+   - Added later: `CAPTURED_THEN_REFUNDED`, `REFUNDED_AFTER_SEAT_CONFIRMED` (`cbbfc19`) and `PARTIAL_REFUND_AFTER_SEAT_CONFIRMED` (`91b1335`). Meanings and the safe order for resolving them: `docs/payment-operations.md`.
 
 2. **Check it in the Razorpay dashboard** under the `pay_…` id, and contact the student at `buyerEmail` if needed.
-3. **Resolve it** with one of the three resolutions below. Every resolution needs a note, is final, and is written to the finance audit log (`GET ${API}/finance/audit-log`, super admin).
+3. **Resolve it** with one of the resolutions below (since `cbbfc19` and `91b1335` there are four, `REFUNDED`, `SEAT_CONFIRMED`, `NO_ACTION` and `SEAT_REVOKED`; the allowed combinations per kind are in `docs/payment-operations.md`). Every resolution needs a note, is final, and is written to the finance audit log (`GET ${API}/finance/audit-log`, super admin).
 4. **Watch for it.** The student cannot pay again for that seat until the case is resolved; they see "payment under review".
 
-**The three resolutions:**
+**The resolutions** (the three below, plus `SEAT_REVOKED`: staff may end a confirmed seat only for `REFUNDED_AFTER_SEAT_CONFIRMED`, see `docs/payment-operations.md`):
 
 - **Refund.** Request it:
   ```js
@@ -486,20 +490,23 @@ The payment-to-seat link is fixed when the order is created. The payment row poi
 - **Seat the student** (full batch only). The batch must be open and have room: raise the batch's capacity first. There is no admin screen for capacity; it is a database change that needs owner approval. Then resolve with `resolution: 'SEAT_CONFIRMED'`. The student and finance receive the usual confirmation. This is refused while the batch is full or not open, if the seat was confirmed another way, or if the payment has a refund.
 - **No action**, for example when the case was settled outside the system: `resolution: 'NO_ACTION'` with a note explaining it.
 
-### Migrations 028–032 and deployment precautions
+### Migrations 028–035 and deployment precautions
 
-| Migration                   | What it does                                                                       | Lock impact                                                              |
-| :-------------------------- | :--------------------------------------------------------------------------------- | :----------------------------------------------------------------------- |
-| 028 `sign_up_verifications` | New table and index                                                                | none on existing tables                                                  |
-| 029 `confirmed_at`          | `ADD COLUMN IF NOT EXISTS` on the new table                                        | none on existing tables                                                  |
-| 030 `payment_exceptions`    | New table, guard trigger and backfill; replaces the `payment_events` outcome check | brief exclusive lock on `payment_events` while the check is re-validated |
-| 031 no-truncate trigger     | Trigger on the new table                                                           | none on existing tables                                                  |
-| 032 unavailable batch       | Replaces the `payment_events` and `payment_exceptions` checks                      | same brief lock as 030                                                   |
+| Migration                          | What it does                                                                                                                                                                                             | Lock impact                                                                            |
+| :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| 028 `sign_up_verifications`        | New table and index                                                                                                                                                                                      | none on existing tables                                                                |
+| 029 `confirmed_at`                 | `ADD COLUMN IF NOT EXISTS` on the new table                                                                                                                                                              | none on existing tables                                                                |
+| 030 `payment_exceptions`           | New table, guard trigger and backfill; replaces the `payment_events` outcome check                                                                                                                       | brief exclusive lock on `payment_events` while the check is re-validated               |
+| 031 no-truncate trigger            | Trigger on the new table                                                                                                                                                                                 | none on existing tables                                                                |
+| 032 unavailable batch              | Replaces the `payment_events` and `payment_exceptions` checks                                                                                                                                            | same brief lock as 030                                                                 |
+| 033 payment exceptions for refunds | Replaces the `payment_events` outcome check and the `payment_exceptions` kind and resolution checks (new kinds `CAPTURED_THEN_REFUNDED`, `REFUNDED_AFTER_SEAT_CONFIRMED`; new resolution `SEAT_REVOKED`) | brief exclusive lock on `payment_events`; `lock_timeout = '10s'`                       |
+| 034 refund reconciliation state    | New tables `finance_job_cursors` and `payment_refund_syncs`; partial index `payments_paid_at_id_idx` on `payments`                                                                                       | `lock_timeout = '10s'`; the index build and foreign key take brief locks on `payments` |
+| 035 payment hardening              | Replaces the `payment_exceptions` kind check (new kind `PARTIAL_REFUND_AFTER_SEAT_CONFIRMED`); new table `payment_reconciliation_attempts` with a partial index                                          | `lock_timeout = '10s'`; the foreign key takes a brief share lock on `payments`         |
 
-- All five are additive and keep every existing row.
+- All eight are additive and keep every existing row. (028 to 032 were written in the first release; 033 and 034 are in `cbbfc19`, 035 is in `91b1335`, both local only. SQL checked in `api/src/db/migrations.ts`.)
 - The new check lists are strict supersets of the old ones.
 - They run automatically when the API starts, as the migration role. They were verified on disposable PostgreSQL 16.15, as the restricted application role, in every real-PostgreSQL run.
-- **Lock impact in practice:** while 030 and 032 replace the check, writes to `payment_events` (webhooks, verify) wait. For a table of this size that is well under a second.
+- **Lock impact in practice:** while 030, 032 and 033 replace the `payment_events` check, writes to `payment_events` (webhooks, verify) wait. 034 and 035 add tables and one index each; 034's index build on `payments` and 035's foreign key take brief locks on `payments`. Every one of 030 and 032 to 035 sets `lock_timeout = '10s'`, so a busy table fails the deploy instead of stalling live payment writes. For a table of this size that is well under a second.
 - **Deploy at a quiet time.** Razorpay retries webhooks, so a briefly delayed one is not lost.
 - **Never run them by hand against production.**
 
@@ -531,14 +538,14 @@ The payment-to-seat link is fixed when the order is created. The payment row poi
 ### Rollback
 
 - **Do not roll back to `b846f4e` as a whole.** That release has the one-step sign-up that let anyone claim a checkout buyer's account (G1), and the unverified `/register`. Prefer fixing forward, or reverting only the commit that caused the problem: the release is split into separate auth, payments and email commits. If a full rollback is unavoidable, it reopens G1 for its duration and needs the owner's explicit acceptance.
-- **The database needs no change for a rollback.** Migrations 028–032 stay applied; the old code ignores the new tables and the migrations it does not know.
+- **The database needs no change for a rollback.** Migrations 028–035 stay applied; the old code ignores the new tables and the migrations it does not know. One caution for 033 and 035 (not tested here): code from before them may not recognise the newer exception kinds or the `SEAT_REVOKED` resolution, so staff should resolve open cases of the new kinds before any rollback.
 - **Drain the outbox first:** let PENDING `payment_finance_copy` rows send. Old code cannot send them.
 - **During a long rollback,** expired `sign_up_verifications` rows, which hold scrypt hashes of unconfirmed passwords, are not cleaned. Purge expired rows by hand, scoped by `expires_at`, only with approval.
 - **After a rollback:**
   - Finance-copy rows with template `payment_finance_copy` fail after about 21 minutes and can be requeued by hand.
   - Sign-ups started under the new release cannot be confirmed; students sign up again.
   - Payment exceptions stay recorded for when the release returns.
-- **Do not revert the migrations.** Their undo steps are in the code comments for completeness only, and 030 and 032 cannot be undone while rows use the new values.
+- **Do not revert the migrations.** Their undo steps are in the code comments for completeness only, and 030 and 032 to 035 cannot be undone while rows use the new values (033 and 035 restore the previous kind list; 034 and 035 undo by dropping their new tables).
 
 ### Guest accounts claimed before A1: read-only query for owner approval
 
@@ -569,13 +576,13 @@ Two fresh reviewers worked in parallel, followed by a third check of the fixes. 
 - **L4, deploy skew:** deploy the API first.
 - **L5, rollback data:** documented.
 - **L6, stale table row:** fixed.
-- **L7, promoted students keep their password (pre-existing, not in this diff):** a student later promoted to staff can still sign in with their old password at `/login`. **Reported to the owner as a separate issue.**
+- **L7, promoted students keep their password (pre-existing, not in this diff):** a student later promoted to staff can still sign in with their old password at `/login`. **Reported to the owner as a separate issue.** _Resolved 2026-11-28 in `2132e06` (DEC-037): staff can no longer sign in with a password, and a role change deletes the user's sessions._
 
 **Payments, batches, migrations and email.**
 
 - **H1 (pre-existing, in the expiry job):** a Razorpay payment `refunded` without ever being captured (an auto-refunded authorisation) was treated as captured, giving a seat while the money was returned. **Fixed:** Razorpay's `captured` flag is mapped, and only `captured`, or `refunded` with `captured=true`, counts. Test added; it fails without the fix.
 - **M1, exceptions resolved as refunded or no action became invoiceable:** **fixed** as described above; test added.
-- **M2, `NO_ACTION` has no guard:** it is audited, needs a note, and now blocks invoicing. **Accepted, pending the owner's confirmation** that staff may close a case this way.
+- **M2, `NO_ACTION` has no guard (still accepted 2026-11-28; `OWNER_DECISIONS_REQUIRED.md` R5):** it is audited, needs a note, and now blocks invoicing. **Accepted, pending the owner's confirmation** that staff may close a case this way.
 - **L1, copy said "the batch filled" for every case:** fixed with neutral wording.
 - **L2, an unavailable-batch case cannot be seated even if the batch reopens:** by design; staff refund instead.
 - **L3, dates are UTC as at checkout:** documented. A batch starting on day D can be bought until 05:30 IST on D+1, as before.
@@ -590,4 +597,5 @@ Two fresh reviewers worked in parallel, followed by a third check of the fixes. 
 - **M1:** the lock comment was wrong. **Fixed** as described under L5.
 - **L3:** sign-up and password-reset confirmations shared one limiter store. **Fixed:** sign-up confirmation now has its own store; a test asserts that confirmations leave password reset unaffected.
 - **M2, owner decision:** a payment Razorpay reports as captured and then refunded, whose capture webhook was missed and which was refunded outside this system within 96 hours, is applied by the expiry job as a normal sale. The seat is confirmed and the refund is recorded separately when its webhook arrives. This predates the release and is rare. Options: record the capture without confirming the seat, or open a payment exception. Invoicing is off, so no invoice can result for now.
+  - **Resolved by default, 2026-11-28 (DEC-036, pending owner confirmation):** `cbbfc19` took the second option. A capture processed when Razorpay already reports money refunded (full or partial) is recorded without confirming the seat, and a `CAPTURED_THEN_REFUNDED` exception opens. The expiry job applies a payment through the same capture path (`payments.expiry.ts:45-49`), reading the payment's refunds first.
 - **L4, optional test gaps:** no test yet for `NO_ACTION`, or for two exceptions on one payment. The SQL handles both, by reading.

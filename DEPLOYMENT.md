@@ -19,16 +19,16 @@ The Express backend and its PostgreSQL database are **not** hosted on Cloudflare
 
 ### Feature Availability Matrix
 
-| Feature                                                                      | Without Deployed API                           | With Deployed API                       |
-| :--------------------------------------------------------------------------- | :--------------------------------------------- | :-------------------------------------- |
-| **Homepage & Hero**                                                          | ✅ Fully functional                            | ✅ Fully functional                     |
-| **Interactive Book Structure & Controls**                                    | ✅ Interactive (shows retry on catalogue page) | ✅ Live topics & batches loaded         |
-| **Client-Side Routing (`/`, `/batches`, `/my-learning`, `/reset-password`)** | ✅ Fully functional (SPA fallback)             | ✅ Fully functional                     |
-| **Course Catalogue**                                                         | ⚠️ Displays clean error state with retry       | ✅ Live subjects, topics & pricing      |
-| **Student Registration & Login**                                             | ⚠️ Displays connection error via `FieldStatus` | ✅ Session created & stored in cookie   |
-| **Seat Reservation / Enrolments**                                            | ⚠️ Requires authentication & catalogue         | ✅ Enrolments saved (`PENDING_PAYMENT`) |
-| **AI Model Paper Waitlist**                                                  | ⚠️ Displays connection error                   | ✅ Waitlist entry persisted             |
-| **Password Reset**                                                           | ⚠️ Displays connection error                   | ✅ Email sent (requires mail transport) |
+| Feature                                                                                             | Without Deployed API                           | With Deployed API                                                     |
+| :-------------------------------------------------------------------------------------------------- | :--------------------------------------------- | :-------------------------------------------------------------------- |
+| **Homepage & Hero**                                                                                 | ✅ Fully functional                            | ✅ Fully functional                                                   |
+| **Interactive Book Structure & Controls**                                                           | ✅ Interactive (shows retry on catalogue page) | ✅ Live topics & batches loaded                                       |
+| **Client-Side Routing (`/`, `/batches`, `/topics`, `/checkout`, `/admin-sign-in`, `/team/orders`)** | ✅ Fully functional (SPA fallback)             | ✅ Fully functional                                                   |
+| **Course Catalogue**                                                                                | ⚠️ Displays clean error state with retry       | ✅ Live subjects, topics & pricing                                    |
+| **Staff sign-in (emailed link)**                                                                    | ⚠️ Displays connection error via `FieldStatus` | ✅ Session created & stored in cookie                                 |
+| **Seat Reservation / Checkout**                                                                     | ⚠️ Requires the catalogue and the API          | ✅ Checkout is public; enrolment saved (`PENDING_PAYMENT`) until paid |
+| **AI Model Paper Waitlist**                                                                         | ⚠️ Displays connection error                   | ✅ Waitlist entry persisted                                           |
+| **Emailed codes and links (staff sign-in)**                                                         | ⚠️ Displays connection error                   | ✅ Email sent (requires mail transport)                               |
 
 ---
 
@@ -42,15 +42,18 @@ In the [Cloudflare Dashboard](https://dash.cloudflare.com/):
 
 ### Exact Build Settings
 
-| Setting               | Value                                  | Rationale                                                                    |
-| :-------------------- | :------------------------------------- | :--------------------------------------------------------------------------- |
-| **Project Name**      | `letaed` (or your chosen project name) | Generates `https://<project-name>.pages.dev`                                 |
-| **Production Branch** | `main`                                 | Production builds trigger on commits to `main`                               |
-| **Framework Preset**  | `None` (or `Vite`)                     | We use custom workspace build commands                                       |
-| **Root Directory**    | `/` (leave empty / repository root)    | **Crucial:** Monorepo with npm workspaces. Resolves root `package-lock.json` |
-| **Build Command**     | `npm run build -w web`                 | Runs `tsc --noEmit && vite build` inside `web/`                              |
-| **Output Directory**  | `web/dist`                             | Location where Vite outputs compiled production assets                       |
-| **Node.js Version**   | `22` (or set `NODE_VERSION=22`)        | Matches engine requirement `>=22.13.0`                                       |
+| Setting               | Value                                  | Rationale                                                                          |
+| :-------------------- | :------------------------------------- | :--------------------------------------------------------------------------------- |
+| **Project Name**      | `letaed` (or your chosen project name) | Generates `https://<project-name>.pages.dev`                                       |
+| **Production Branch** | `main`                                 | Production builds trigger on commits to `main`                                     |
+| **Framework Preset**  | `None` (or `Vite`)                     | We use custom workspace build commands                                             |
+| **Root Directory**    | `/` (leave empty / repository root)    | **Crucial:** Monorepo with npm workspaces. Resolves root `package-lock.json`       |
+| **Build Command**     | `npm run build -w web`                 | Runs `tsc --noEmit && vite build` inside `web/`                                    |
+| **Output Directory**  | `web/dist`                             | Location where Vite outputs compiled production assets                             |
+| **Node.js Version**   | Owner/deploy decision (see note below) | `.nvmrc` is `24`; engines require `>=22.13.0`. **Confirm in Cloudflare dashboard** |
+
+> [!NOTE]
+> **Node version.** The repository facts: `.nvmrc` is `24` (CI reads it), `package.json` engines say `>=22.13.0`. Either satisfies the engines range; this guide does not pick one. Use the same major version for Cloudflare Pages (`NODE_VERSION`), Render and CI. See `docs/deployment.md`.
 
 > [!IMPORTANT]
 > **Root Directory Must Be `/` (Repository Root)**:
@@ -64,10 +67,10 @@ Configure environment variables in Cloudflare Pages under **Settings** → **Env
 
 ### Production Variables
 
-| Variable Name  | Required             | Example Value                    | Description                                                        |
-| :------------- | :------------------- | :------------------------------- | :----------------------------------------------------------------- |
-| `NODE_VERSION` | Recommended          | `22`                             | Specifies Node.js 22 LTS for the Cloudflare Pages build container. |
-| `VITE_API_URL` | Optional (at launch) | `https://api.yourdomain.com/api` | Full URL of the production API. If unset, defaults to `/api`.      |
+| Variable Name  | Required             | Example Value                      | Description                                                                         |
+| :------------- | :------------------- | :--------------------------------- | :---------------------------------------------------------------------------------- |
+| `NODE_VERSION` | Recommended          | owner decision (`24` per `.nvmrc`) | Node.js version for the Cloudflare Pages build container. Must satisfy `>=22.13.0`. |
+| `VITE_API_URL` | Optional (at launch) | `https://api.yourdomain.com/api`   | Full URL of the production API. If unset, defaults to `/api`.                       |
 
 ### Critical Security Rule: No Secrets in `VITE_*`
 
@@ -93,10 +96,12 @@ If `VITE_API_URL` is not set:
 
 Client-side routes in `web/src/app/router.tsx`:
 
-- `/` (Home)
-- `/batches` (Catalogue & topic batches)
-- `/my-learning` (Student enrolments)
-- `/reset-password` (Password reset)
+Verified in source: `web/src/app/router.tsx` and `web/src/constants/routes.ts`.
+
+- Pages: `/`, `/batches`, `/topics`, `/about`, `/ai-test`, `/topic-tests`, `/topic-tests/:topicId`, `/checkout` (public: paying needs no account), `/admin-sign-in`, `/terms`, `/contact`.
+- Behind team sign-in: `/team/orders`, `/team/refunds`.
+- **Redirects to `/`** (retired student-account pages, kept so old links land somewhere): `/login`, `/register`, `/forgot-password`, `/reset-password`, `/my-learning`, `/refund-policy`.
+- **Redirect to `/topic-tests`:** `/model-paper`.
 - `*` (Branded NotFoundPage)
 
 Cloudflare Pages automatically serves `/index.html` with HTTP 200 for clean URL paths that do not match a physical static asset on disk, allowing React Router to handle direct navigation and page refresh seamlessly.
@@ -128,8 +133,9 @@ When the API backend is deployed, the following configurations must align:
   - The API must return headers:
     - `Access-Control-Allow-Origin: https://yourdomain.com` (must be exact; wildcards `*` are invalid when credentials are used).
     - `Access-Control-Allow-Credentials: true`.
-    - `Access-Control-Allow-Headers: Content-Type`.
-    - `Access-Control-Allow-Methods: GET, POST, OPTIONS`.
+    - `Access-Control-Allow-Headers: Content-Type, Authorization, Cookie, Accept, X-Requested-With`.
+    - `Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS`.
+    - Verified in source: `api/src/app/app.ts:64-87` (the API sets these itself for every origin in `WEB_ORIGIN` / `ALLOWED_ORIGINS`; they need no manual configuration).
 
 ### 2. OriginGuard
 
@@ -145,13 +151,14 @@ The API enforces origin checks on state-changing requests (`POST`, `PUT`, `DELET
 
 - The authentication session token (`leta_session`) is stored in an `httpOnly: true` cookie.
 - In production (`NODE_ENV=production`), `secure: true` is enforced by the API.
-- Cookie is configured with `SameSite=Lax`:
-  - **Recommended Architecture**: Host API on the same parent domain (e.g. Frontend on `yourdomain.com`, API on `api.yourdomain.com`) or use Cloudflare reverse proxy routing `/api/*` to the backend. This ensures the cookie is treated as first-party/same-site.
+- The cookie's `SameSite` defaults to **`None` in production** (with `Secure` and `Partitioned`) and to `Lax` in development; `COOKIE_SAMESITE` overrides it (Verified in source: `api/src/config/env.ts`, `api/src/modules/auth/session.ts:28-36`).
+  - **Recommended Architecture**: Host the API on the same parent domain (e.g. Frontend on `yourdomain.com`, API on `api.yourdomain.com`) or use Cloudflare reverse proxy routing `/api/*` to the backend. Then `COOKIE_SAMESITE=lax` is possible; with the default `none` the cookie works cross-site. The choice is a deploy decision.
 
-### 4. Password Reset & Mail
+### 4. Emailed codes, links and mail provider
 
-- Password reset emails generate links pointing to `${config.webOrigin}/reset-password?token=...`.
-- In production, `MAIL_TRANSPORT=console` is disallowed. A production mail provider (e.g. Resend, Postmark, SendGrid) must be implemented in `api/src/mail/mailer.ts`.
+- **The mail provider is built: Resend.** `MAIL_TRANSPORT=resend` with `RESEND_API_KEY` sends mail through `api/src/mail/mailer.ts`; `console` exists for development and tests and is refused in production (Verified in source: `api/src/config/env.ts`). No other provider (Postmark, SendGrid) exists; adding one is new code.
+- Staff sign in at `/admin-sign-in` with an emailed one-time link. The link points back to the site's `/admin-sign-in` page (Verified in source: `api/src/modules/auth/auth.service.ts:606-610`).
+- Sign-up codes and password-reset codes are 6-digit codes valid for 15 minutes, entered in the form (`auth.service.ts:63-69`); they are not links. The `/reset-password` route is now a redirect to `/`.
 
 ---
 
@@ -221,8 +228,9 @@ After Cloudflare Pages finishes the initial deployment:
 - [ ] Test SPA routes by refreshing the browser on:
   - `/`
   - `/batches`
-  - `/my-learning`
-  - `/reset-password`
+  - `/topics`
+  - `/admin-sign-in`
+- [ ] Test an old deep link such as `/my-learning` or `/reset-password`: it must land on `/` (redirect), not on a 404.
 - [ ] Test unknown route (e.g. `/random-page`): Verify branded `NotFoundPage` displays.
 - [ ] Test missing static asset (e.g. `/assets/nonexistent.png`): Verify HTTP 404 is returned (not `index.html`).
 - [ ] Interactive Book: Verify pages turn using controls, arrow keys, and click zones.

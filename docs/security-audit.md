@@ -1,5 +1,7 @@
 # SriDha Academy (LetEd) — Production Security Audit Report
 
+> **Historical document (audit of October 22, 2026).** It is not a statement of today's behaviour. Statements later found wrong or replaced are marked "Superseded" in place; the original text is kept. Current facts: `README.md` (Authentication), `docs/deployment.md`, DEC-031, DEC-034, DEC-037.
+
 **Date of Audit**: October 22, 2026  
 **Repository**: LetaTec/LetEd  
 **Current Branch**: `feat/production-security-hardening`  
@@ -16,7 +18,7 @@
 
 This security audit and verification evaluates the production readiness and resilience of the SriDha Academy platform across authentication, session management, password recovery, API abuse prevention, database durability, and HTTP transport security.
 
-The application core exhibits sound fundamental design: passwords are encrypted with Argon2id, session tokens are 256-bit high-entropy cryptographic strings hashed with SHA-256 before database storage, request bodies are validated with strict Zod schemas, SQL queries use parameterized prepared statements, and session cookies are protected with `HttpOnly` and `Secure` attributes.
+The application core exhibits sound fundamental design: passwords are encrypted with Argon2id (**Superseded 2026-11-28:** passwords are hashed with Node's `crypto.scrypt`, `api/src/modules/auth/password.ts:1-14`; the code never used Argon2id), session tokens are 256-bit high-entropy cryptographic strings hashed with SHA-256 before database storage, request bodies are validated with strict Zod schemas, SQL queries use parameterized prepared statements, and session cookies are protected with `HttpOnly` and `Secure` attributes.
 
 However, the audit identified critical operational and configuration vulnerabilities—most notably the **Render free-tier PostgreSQL 30-day lifecycle expiration and lack of automated backups**, **unbounded enquiry waitlist submissions**, **lack of session rotation on re-authentication**, and **missing API security headers**. All code-level vulnerabilities have been hardened and verified with automated tests on `feat/production-security-hardening`.
 
@@ -72,10 +74,10 @@ However, the audit identified critical operational and configuration vulnerabili
 
 - **Severity**: 🔴 **P0 (High for Feature Availability, Low for Token Leakage)**
 - **Evidence**:
-  - In `api/src/modules/auth/email.ts`, `createEmailService` checks `env.mailTransport`.
+  - In `api/src/modules/auth/email.ts`, `createEmailService` checks `env.mailTransport`. (**Superseded 2026-11-28:** this file does not exist. Mail is sent by `api/src/mail/mailer.ts`, and the production transport check is in `api/src/config/env.ts`, which refuses to start with `MAIL_TRANSPORT=console` in production.)
   - In production (`NODE_ENV === 'production'`), if `MAIL_TRANSPORT` is not set or set to `console`, the service safely throws `SERVICE_UNAVAILABLE` (HTTP 503) rather than dumping tokens into production container stdout or failing silently.
   - Reset tokens are cryptographically generated using `crypto.randomBytes(32).toString('hex')` (256-bit entropy) and hashed with SHA-256 (`hashToken`) before being stored in the `password_reset_tokens` table.
-  - Tokens expire in 60 minutes, are strictly single-use (`used_at IS NOT NULL`), and all active tokens for a user are marked as used upon password reset completion.
+  - (**Superseded 2026-11-28:** reset is now a 6-digit code valid 15 minutes with 5 tries, claimed once atomically; `auth.service.ts:63-65`, DEC-037. The bullets about a 256-bit token and `hashToken` describe the earlier design.) Tokens expire in 60 minutes, are strictly single-use (`used_at IS NOT NULL`), and all active tokens for a user are marked as used upon password reset completion.
 - **Existing Protection**: Architecture is fully secure against enumeration and token interception; generic success responses are returned (`{ success: true }`) even if the email does not exist.
 - **Recommended Correction**:
   - To enable live recovery in production, configure Resend API credentials:
@@ -93,7 +95,7 @@ However, the audit identified critical operational and configuration vulnerabili
   - Prior to this hardening phase, general rate limiting was applied to `/api/auth/login` (10 req / 15 min), `/api/auth/register` (5 req / 15 min), and `/api/auth/password-reset` (5 req / 15 min).
   - However, `/api/enquiries` (the public waitlist enquiry form) had no rate limiting, leaving it open to automated spam and database row bloating.
   - Furthermore, `/api/auth/password-reset/confirm` did not have an independent limiter attached directly to its POST handler.
-- **Correction Implemented**:
+- **Correction Implemented** (**Superseded 2026-11-28:** limiters are now one instance per endpoint, mounted by exact path; `/auth/register` no longer exists (DEC-034); login and change-password count failed attempts only; the 429 body is `{ message, code: "RATE_LIMIT_EXCEEDED", details: null }` with a message specific to each limiter. See DEC-037 and `api/src/app/app.ts:136-325`.):
   - In `api/src/app/app.ts`:
     - Added dedicated `enquiryLimiter` enforcing 10 submissions per 15 minutes per IP on `POST /api/enquiries`.
     - Bound `passwordResetConfirmLimiter` (10 attempts per 15 minutes per IP) to `POST /api/auth/password-reset/confirm` to prevent brute-force token guessing.
