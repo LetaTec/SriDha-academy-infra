@@ -125,3 +125,52 @@ describe('forgot password codes', () => {
     );
   });
 });
+
+describe('forgot password code race', () => {
+  it('lets exactly one of two simultaneous confirmations succeed', async () => {
+    const server = await startTestServer();
+    try {
+      const email = 'race@example.com';
+      await server.signUpStudent({
+        fullName: 'Race Runner',
+        email,
+        password: PASSWORD,
+      });
+      await server
+        .createClient()
+        .request('POST', '/api/auth/password-reset', { email });
+      const code = server.sentEmails.at(-1)!.code;
+      const confirm = (password: string) =>
+        server
+          .createClient()
+          .request('POST', '/api/auth/password-reset/confirm', {
+            email,
+            code,
+            password,
+          });
+
+      const [a, b] = await Promise.all([
+        confirm('first-password-1'),
+        confirm('second-password-2'),
+      ]);
+      const statuses = [a.status, b.status].sort();
+      assert.deepEqual(statuses, [200, 400]);
+      const loser = a.status === 400 ? a : b;
+      assert.equal(loser.body.code, 'INVALID_RESET_TOKEN');
+
+      // Only the winner's password works
+      const winnerPassword =
+        a.status === 200 ? 'first-password-1' : 'second-password-2';
+      const loserPassword =
+        a.status === 200 ? 'second-password-2' : 'first-password-1';
+      const login = (password: string) =>
+        server
+          .createClient()
+          .request('POST', '/api/auth/login', { email, password });
+      assert.equal((await login(winnerPassword)).status, 200);
+      assert.equal((await login(loserPassword)).status, 401);
+    } finally {
+      await server.close();
+    }
+  });
+});

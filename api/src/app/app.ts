@@ -135,9 +135,14 @@ export const createApp = (context: AppContext) => {
 
   // Rate limiting on sensitive endpoints
   if (context.config.enableRateLimiting) {
+    // Only failed attempts spend the login budget (skipSuccessfulRequests):
+    // guessing is still capped at 10 wrong tries per 15 minutes per IP, but
+    // students behind one shared IP (a school, a campus) who sign in
+    // correctly do not lock each other out.
     const loginLimiter = rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 10,
+      skipSuccessfulRequests: true,
       standardHeaders: true,
       legacyHeaders: false,
       handler: (_req, _res, next) => {
@@ -146,6 +151,25 @@ export const createApp = (context: AppContext) => {
             429,
             ERROR_CODE.rateLimitExceeded,
             'Too many login attempts. Please try again later.',
+          ),
+        );
+      },
+    });
+
+    // Guessing the current password is limited like guessing at sign-in, in
+    // its own store so signing in does not spend it
+    const changePasswordLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      skipSuccessfulRequests: true,
+      standardHeaders: true,
+      legacyHeaders: false,
+      handler: (_req, _res, next) => {
+        next(
+          new ApiError(
+            429,
+            ERROR_CODE.rateLimitExceeded,
+            'Too many password change attempts. Please try again later.',
           ),
         );
       },
@@ -201,6 +225,41 @@ export const createApp = (context: AppContext) => {
       },
     });
 
+    // One limiter INSTANCE (its own per-IP store) per endpoint purpose, so a
+    // burst on one flow never spends another flow's budget. They are mounted
+    // with exact-path api.post matches below, never prefix matches.
+    const adminSignInLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 5,
+      standardHeaders: true,
+      legacyHeaders: false,
+      handler: (_req, _res, next) => {
+        next(
+          new ApiError(
+            429,
+            ERROR_CODE.rateLimitExceeded,
+            'Too many sign-in link requests. Please try again later.',
+          ),
+        );
+      },
+    });
+
+    const adminSignInConfirmLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      standardHeaders: true,
+      legacyHeaders: false,
+      handler: (_req, _res, next) => {
+        next(
+          new ApiError(
+            429,
+            ERROR_CODE.rateLimitExceeded,
+            'Too many sign-in link attempts. Please try again later.',
+          ),
+        );
+      },
+    });
+
     const passwordResetLimiter = rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 5,
@@ -250,18 +309,18 @@ export const createApp = (context: AppContext) => {
       },
     });
 
-    api.use('/auth/login', loginLimiter);
-    // Guessing the current password is limited like guessing at sign-in
-    api.use('/auth/change-password', loginLimiter);
+    api.post('/auth/login', loginLimiter);
+    api.post('/auth/change-password', changePasswordLimiter);
     // Sign-up requests and code confirmations are limited separately (each
     // code also allows only 5 tries, and each email 15 wrong tries a day),
     // so a student who mistypes a code is not locked out of asking again.
-    // router.post matches /auth/sign-up exactly, not /sign-up/confirm.
+    // api.post matches /auth/sign-up exactly, not /sign-up/confirm.
     api.post('/auth/sign-up', registerLimiter);
-    api.use('/auth/sign-up/confirm', signUpConfirmLimiter);
-    api.use('/auth/password-reset/confirm', passwordResetConfirmLimiter);
-    api.use('/auth/password-reset', passwordResetLimiter);
-    api.use('/auth/admin-sign-in', passwordResetLimiter);
+    api.post('/auth/sign-up/confirm', signUpConfirmLimiter);
+    api.post('/auth/password-reset', passwordResetLimiter);
+    api.post('/auth/password-reset/confirm', passwordResetConfirmLimiter);
+    api.post('/auth/admin-sign-in', adminSignInLimiter);
+    api.post('/auth/admin-sign-in/confirm', adminSignInConfirmLimiter);
     api.use('/enquiries', enquiryLimiter);
     api.use('/payments', paymentLimiter);
   }

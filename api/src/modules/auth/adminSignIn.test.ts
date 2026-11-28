@@ -147,22 +147,37 @@ describe('super admin sign-in', () => {
     await server.syncStaff({
       superAdminEmails: [TEST_SUPER_ADMIN_EMAIL, email],
     });
-    const promoted = await client.request('GET', '/api/auth/session');
-    assert.equal(promoted.body.user.role, 'SUPER_ADMIN');
-    // The same account, keeping its name
-    assert.equal(promoted.body.user.name, 'Asha Verma');
+    // The student's old session ends at promotion: it never turns staff
+    assert.equal(
+      (await client.request('GET', '/api/auth/session')).status,
+      401,
+    );
 
     const [link] = await requestLink(email);
+    const staff = server.createClient();
+    const signedIn = await staff.request(
+      'POST',
+      '/api/auth/admin-sign-in/confirm',
+      {
+        token: tokenFrom(link.signInUrl),
+      },
+    );
+    assert.equal(signedIn.body.user.role, 'SUPER_ADMIN');
+    // The same account, keeping its name
+    assert.equal(signedIn.body.user.name, 'Asha Verma');
+
+    const [unusedLink] = await requestLink(email);
+    const link2 = unusedLink;
 
     await server.syncStaff({ superAdminEmails: [TEST_SUPER_ADMIN_EMAIL] });
-    const demoted = await client.request('GET', '/api/auth/session');
-    assert.equal(demoted.body.user.role, 'STUDENT');
+    // Demotion ends the staff session too
+    assert.equal((await staff.request('GET', '/api/auth/session')).status, 401);
 
     // A link issued while they were an admin stops working once demoted.
     const response = await server
       .createClient()
       .request('POST', '/api/auth/admin-sign-in/confirm', {
-        token: tokenFrom(link.signInUrl),
+        token: tokenFrom(link2.signInUrl),
       });
     assert.equal(response.body.code, 'INVALID_SIGN_IN_LINK');
   });

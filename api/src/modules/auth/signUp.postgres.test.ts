@@ -13,7 +13,12 @@ import {
   postgresSuite,
   postgresUrl,
 } from '../../test/postgres.js';
-import { confirmSignUp, requestSignUp } from './auth.service.js';
+import {
+  confirmPasswordReset,
+  confirmSignUp,
+  requestPasswordReset,
+  requestSignUp,
+} from './auth.service.js';
 
 // Sign-up codes on a real PostgreSQL server, as the restricted application
 // role: requests that truly run at the same time (PGlite runs one at a
@@ -41,9 +46,12 @@ describe(
     let db: Database;
     let context: AppContext;
     const codes = new Map<string, string>();
+    const resetCodes = new Map<string, string>();
 
     const mailer: Mailer = {
-      sendPasswordResetCode: async () => {},
+      sendPasswordResetCode: async (email, code) => {
+        resetCodes.set(email, code);
+      },
       sendSignUpCode: async (email, code) => {
         codes.set(email, code);
       },
@@ -113,6 +121,39 @@ describe(
       for (const user of [owner, app]) {
         await asPostgresAdmin(`DROP ROLE IF EXISTS ${user.name}`);
       }
+    });
+
+    it('lets exactly one of 10 simultaneous password-reset confirmations win', async () => {
+      const email = `reset.${suffix}@example.com`;
+      const code = await signUpRequest(email);
+      await confirmSignUp(context, { email, code, password: PASSWORD });
+      await requestPasswordReset(context, email);
+      await new Promise(resolve => setImmediate(resolve));
+      const resetCode = resetCodes.get(email);
+      assert.ok(resetCode, 'a reset code was sent');
+
+      const settled = await Promise.allSettled(
+        Array.from({ length: 10 }, (_, i) =>
+          confirmPasswordReset(context, {
+            email,
+            code: resetCode,
+            password: `new-password-${i}-x`,
+          }),
+        ),
+      );
+      const outcomes = settled.map(outcomeOf);
+      assert.equal(
+        outcomes.filter(outcome => outcome === 'SIGNED_UP').length,
+        1,
+        JSON.stringify(outcomes),
+      );
+      assert.ok(
+        outcomes.every(
+          outcome =>
+            outcome === 'SIGNED_UP' || outcome === 'INVALID_RESET_TOKEN',
+        ),
+        JSON.stringify(outcomes),
+      );
     });
 
     it('creates one account when the same code is confirmed 20 times at once', async () => {

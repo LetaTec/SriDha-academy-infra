@@ -133,7 +133,7 @@ describe('staff roles and the finance audit log', () => {
       );
       assert.deepEqual(
         revoked.map(entry => entry.details),
-        [{ email: FINANCE_EMAIL, role: 'FINANCE_ADMIN' }],
+        [{ email: FINANCE_EMAIL, role: 'FINANCE_ADMIN', sessionsRevoked: 0 }],
       );
     } finally {
       await restarted.close();

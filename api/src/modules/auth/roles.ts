@@ -5,6 +5,7 @@ import { transaction, type Database } from '../../db/client.js';
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import {
   findUserIdByEmail,
+  deleteSessionsForUser,
   findUserRole,
   insertPasswordlessUser,
   listUsersWithRole,
@@ -32,6 +33,21 @@ export const isStaffRole = (role: unknown) =>
 
 export const toUserRole = (value: unknown): UserRole =>
   isStaffRole(value) ? (value as UserRole) : USER_ROLE.student;
+
+// A role change signs the account out everywhere, in the same transaction
+// (a student promoted to staff must not keep a session that suddenly has
+// staff powers, and a demoted member of staff must not keep one). Returns how
+// many sessions were ended, for the audit entry.
+const changeRole = async (
+  tx: Parameters<typeof setUserRole>[0],
+  userId: string,
+  role: UserRole,
+  timestamp: string,
+) => {
+  await setUserRole(tx, userId, role, timestamp);
+  const revoked = await deleteSessionsForUser(tx, userId);
+  return revoked.rowCount;
+};
 
 export type StaffEmails = {
   superAdminEmails: readonly string[];
@@ -64,13 +80,18 @@ export const syncStaffRoles = async (
       for (const user of await listUsersWithRole(tx, role)) {
         const email = String(user.email).toLowerCase();
         if (wanted.get(email) !== role) {
-          await setUserRole(tx, String(user.id), USER_ROLE.student, timestamp);
+          const sessionsRevoked = await changeRole(
+            tx,
+            String(user.id),
+            USER_ROLE.student,
+            timestamp,
+          );
           await recordAudit(tx, {
             actor: null,
             action: AUDIT_ACTION.roleRevoked,
             entityType: 'user',
             entityId: String(user.id),
-            details: { email, role },
+            details: { email, role, sessionsRevoked },
             at: now,
           });
         }
@@ -80,6 +101,7 @@ export const syncStaffRoles = async (
     for (const [email, role] of wanted) {
       let userId = await findUserIdByEmail(tx, email);
       const previous = userId ? await findUserRole(tx, userId) : null;
+      let sessionsRevoked = 0;
 
       if (!userId) {
         userId = randomUUID();
@@ -90,7 +112,7 @@ export const syncStaffRoles = async (
           timestamp,
         });
       } else if (previous !== role) {
-        await setUserRole(tx, userId, role, timestamp);
+        sessionsRevoked = await changeRole(tx, userId, role, timestamp);
       }
 
       if (previous !== role) {
@@ -99,7 +121,7 @@ export const syncStaffRoles = async (
           action: AUDIT_ACTION.roleGranted,
           entityType: 'user',
           entityId: userId,
-          details: { email, role },
+          details: { email, role, sessionsRevoked },
           at: now,
         });
       }

@@ -45,8 +45,8 @@ export const findUserIdByEmailAndRole = async (
 };
 
 export const findCredentialsByEmail = (db: DatabaseClient, email: string) =>
-  db.get<{ id: string; password_hash: string | null }>(
-    'SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER($1)',
+  db.get<{ id: string; role: string; password_hash: string | null }>(
+    'SELECT id, role, password_hash FROM users WHERE LOWER(email) = LOWER($1)',
     [email],
   );
 
@@ -278,15 +278,18 @@ export const countResetCodeAttempt = async (
   return Number(row?.attempts ?? Number.POSITIVE_INFINITY);
 };
 
-export const markPasswordResetTokenUsed = (
+// Claims a code once: false means another request already used it
+export const markPasswordResetTokenUsed = async (
   db: DatabaseClient,
   tokenId: string,
   timestamp: string,
-) =>
-  db.query('UPDATE password_reset_tokens SET used_at = $1 WHERE id = $2', [
-    timestamp,
-    tokenId,
-  ]);
+) => {
+  const claimed = await db.query(
+    'UPDATE password_reset_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL RETURNING id',
+    [timestamp, tokenId],
+  );
+  return claimed.rows.length === 1;
+};
 
 // Sign-up verification (the emailed code that proves the address)
 

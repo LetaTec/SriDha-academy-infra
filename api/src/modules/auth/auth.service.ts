@@ -398,9 +398,12 @@ export const authenticateStudent = async (
 ): Promise<AuthUser> => {
   const row = await findCredentialsByEmail(context.db, input.email);
 
-  // Accounts without a password (super admins) sign in with an emailed link.
+  // Staff sign in only with an emailed link, and accounts without a password
+  // cannot use one. Both take the dummy-hash path, so the response and its
+  // timing match an unknown email. A promoted student keeps their old
+  // password hash, which must not work once the account is staff.
   const isValid =
-    row && row.password_hash !== null
+    row && row.password_hash !== null && !isStaffRole(row.role)
       ? await verifyPassword(input.password, String(row.password_hash))
       : await verifyAgainstDummyHash(input.password);
 
@@ -478,12 +481,13 @@ export const changePassword = async (
   input: ChangePasswordInput,
 ) => {
   const storedHash = await findPasswordHash(context.db, auth.userId);
+  const role = await findUserRole(context.db, auth.userId);
   const isValid =
-    storedHash === null
+    storedHash === null || isStaffRole(role)
       ? await verifyAgainstDummyHash(input.currentPassword)
       : await verifyPassword(input.currentPassword, storedHash);
 
-  if (!isValid || storedHash === null) {
+  if (!isValid || storedHash === null || isStaffRole(role)) {
     throw new ApiError(
       400,
       ERROR_CODE.currentPasswordIncorrect,
@@ -538,8 +542,16 @@ export const confirmPasswordReset = async (
 
   const passwordHash = await hashPassword(input.password);
   await transaction(context.db, async tx => {
+    // Claim the code first: of two simultaneous confirmations only one
+    // wins, and the loser changes nothing
+    const isClaimed = await markPasswordResetTokenUsed(
+      tx,
+      String(row.id),
+      now.toISOString(),
+    );
+    if (!isClaimed) throw invalidResetCode();
+
     await updatePasswordHash(tx, userId, passwordHash, now.toISOString());
-    await markPasswordResetTokenUsed(tx, String(row.id), now.toISOString());
     // A password change signs the account out everywhere.
     await deleteUserSessions(context, userId, tx);
   });
