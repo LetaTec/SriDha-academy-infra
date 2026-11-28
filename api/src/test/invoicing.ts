@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import type { TaxQuote } from '../contracts/finance.js';
+import type { AppConfig } from '../config/env.js';
 import { transaction, type Database } from '../db/client.js';
 import { insertTaxConfigurationApproval } from '../modules/finance/invoices/invoices.repository.js';
-import { CURRENT_TAX_CONFIGURATION } from '../modules/finance/invoices/invoicing.activation.js';
+import { issueInvoice } from '../modules/finance/invoices/invoices.service.js';
+import {
+  CURRENT_TAX_CONFIGURATION,
+  getInvoicingActivation,
+} from '../modules/finance/invoices/invoicing.activation.js';
 import {
   createTaxQuote,
   redeemTaxQuote,
@@ -16,6 +21,8 @@ import {
   insertBuyerIfNew,
   insertPayment,
   insertPreRegistration,
+  insertRefund,
+  updateRefundFromProvider,
 } from '../modules/payments/payments.repository.js';
 
 // Test fixtures for invoicing: a recorded approval, and a payment that
@@ -228,3 +235,66 @@ export const countRows = async (db: Database, table: string) => {
   );
   return Number(row?.n ?? 0);
 };
+
+// A paid, quoted payment with its invoice issued (invoicing must be active)
+export const createInvoicedPayment = async (
+  db: Database,
+  config: Pick<AppConfig, 'invoicingEnabled'>,
+  options: Parameters<typeof createQuotedPayment>[1] = { at: TEST_PAID_AT },
+  issuedAt: Date = TEST_LATER,
+) => {
+  const payment = await createQuotedPayment(db, options);
+  await captureQuotedPayment(db, payment, options.at);
+  const activation = await getInvoicingActivation(db, config, issuedAt);
+  if (!activation.active) {
+    throw new Error(`Invoicing is not active: ${activation.reason}`);
+  }
+  const issued = await issueInvoice(
+    { db, now: () => issuedAt },
+    activation.approval,
+    payment.paymentId,
+  );
+  return { payment, ...issued };
+};
+
+// A refund of a payment as the refund module stores it. A refund created
+// FAILED can later be moved to PROCESSED with setTestRefundStatus.
+export const createTestRefund = async (
+  db: Database,
+  options: {
+    paymentId: string;
+    amountPaise: number;
+    status?: 'PENDING' | 'PROCESSED' | 'FAILED';
+    at?: Date;
+  },
+) => {
+  const id = randomUUID();
+  await insertRefund(db, {
+    id,
+    paymentId: options.paymentId,
+    provider: 'RAZORPAY',
+    providerRefundId: `rfnd_${randomUUID()}`,
+    receipt: `rcpt_${randomUUID()}`,
+    requestKey: null,
+    amountPaise: options.amountPaise,
+    currency: 'INR',
+    status: options.status ?? 'PROCESSED',
+    reason: 'Test refund',
+    source: 'FINANCE_ADMIN',
+    requestedBy: null,
+    timestamp: (options.at ?? TEST_LATER).toISOString(),
+  });
+  return id;
+};
+
+export const setTestRefundStatus = (
+  db: Database,
+  refundId: string,
+  status: 'PROCESSED' | 'FAILED',
+  at: Date = TEST_LATER,
+) =>
+  updateRefundFromProvider(
+    db,
+    { id: refundId, providerRefundId: null, status, failureReason: null },
+    at.toISOString(),
+  );

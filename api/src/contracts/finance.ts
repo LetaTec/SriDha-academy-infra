@@ -482,3 +482,81 @@ export type InvoiceResponse = {
   invoice: Invoice;
   snapshot: TaxSnapshot;
 };
+
+// Credit notes: one per processed refund of an invoiced payment
+export type CreditNote = {
+  id: string;
+  creditNoteNumber: string;
+  invoiceId: string;
+  paymentId: string;
+  refundId: string;
+  fiscalYear: string;
+  sequenceNumber: number;
+  issuedAt: string;
+  status: 'ISSUED';
+  taxableAmountPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  totalGstPaise: number;
+  // The refund, which is what the credit note credits
+  totalAmountPaise: number;
+  cgstRateBasisPoints: number;
+  sgstRateBasisPoints: number;
+  igstRateBasisPoints: number;
+  calculationVersion: string;
+  roundingPolicy: string;
+  reason: string;
+  createdAt: string;
+};
+
+export type CreditNoteAmountsTotals = {
+  taxableAmountPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  totalGstPaise: number;
+  totalAmountPaise: number;
+};
+
+// A processed refund of an invoiced payment that has no credit note
+export type MissingCreditNoteItem = {
+  refundId: string;
+  paymentId: string;
+  invoiceNumber: string;
+  amountPaise: number;
+  processedAt: string | null;
+  ageHours: number;
+  failedAttempts: number;
+  lastError: string | null;
+};
+
+// An invoice whose credit notes do not agree with the refunds processed
+export type CreditNoteMismatchItem = {
+  invoiceId: string;
+  invoiceNumber: string;
+  paymentId: string;
+  // What was refunded and what is credited, per component
+  refunded: { totalAmountPaise: number };
+  credited: CreditNoteAmountsTotals;
+  invoice: CreditNoteAmountsTotals;
+  problems: string[];
+};
+
+export type FullyCreditedInvoiceItem = {
+  invoiceId: string;
+  invoiceNumber: string;
+  paymentId: string;
+  creditNoteCount: number;
+};
+
+export type CreditNoteDiscrepanciesResponse = {
+  generatedAt: string;
+  // Refunds waiting for a credit note, mismatches, and so on; read-only,
+  // nothing here is ever repaired automatically
+  unresolvedCount: number;
+  missingCreditNotes: MissingCreditNoteItem[];
+  mismatches: CreditNoteMismatchItem[];
+  fullyCreditedInvoices: FullyCreditedInvoiceItem[];
+  page: { limit: number; offset: number };
+};

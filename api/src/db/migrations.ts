@@ -1828,4 +1828,220 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE status = 'QUARANTINED';
     `,
   },
+  {
+    // Credit notes (Stage 1 of the credit-note engine): one immutable credit
+    // note per PROCESSED refund of an invoiced payment, numbered from its own
+    // gap-free sequence (CN/<financial year>/<6 digits>, 15 characters).
+    // Additive only: four new tables and their own functions and triggers.
+    // Nothing existing is altered, and no existing row is read or rewritten,
+    // so it is safe on a populated database. Credit notes are issued by the
+    // application only while invoicing is active; the tables stay empty
+    // otherwise.
+    // - credit_note_sequences: forward-only by one, never deleted or truncated.
+    // - credit_notes: immutable (no UPDATE or DELETE), never truncated; the
+    //   number must be the one just allocated and spell its sequence; an
+    //   insert-time guard locks the payment (as invoice issuance and refunds
+    //   do, payment first) and requires: the refund belongs to the payment
+    //   and the invoice, the refund is PROCESSED, the credit equals the
+    //   refund, the invoice has its tax snapshot, the component rates are the
+    //   snapshot's, and the credit notes of the invoice together never exceed
+    //   the snapshot's taxable value, CGST, SGST, IGST or total.
+    // - credit_note_issuance_attempts: mutable retry state for the job, like
+    //   invoice_issuance_attempts.
+    // Lock impact: SET LOCAL lock_timeout fails the deploy instead of
+    // queueing behind live writes. The foreign keys take a brief SHARE ROW
+    // EXCLUSIVE lock on payments, invoices and payment_refunds while they are
+    // added (nothing is scanned: the new tables are empty); no existing
+    // table is rewritten and no index is built on an existing table.
+    // To undo (only while credit_notes is empty; the immutability trigger
+    // blocks deleting rows, and a credit note must never be deleted):
+    //   DROP TABLE credit_note_issuance_attempts, credit_notes,
+    //     credit_note_sequences;
+    //   DROP FUNCTION credit_note_within_invoice(),
+    //     credit_note_number_matches_sequence(),
+    //     credit_note_sequence_forward_only();
+    //   DELETE FROM schema_migrations WHERE id = '036_credit_notes';
+    id: '036_credit_notes',
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+
+      CREATE TABLE credit_note_sequences (
+        fiscal_year TEXT PRIMARY KEY,
+        current_sequence BIGINT NOT NULL DEFAULT 0 CHECK (current_sequence >= 0)
+      );
+
+      CREATE FUNCTION credit_note_sequence_forward_only()
+      RETURNS TRIGGER AS $$
+      BEGIN
+        IF TG_OP = 'DELETE' THEN
+          RAISE EXCEPTION 'Credit note sequence for % cannot be deleted', OLD.fiscal_year;
+        END IF;
+        IF TG_OP = 'INSERT' THEN
+          IF NEW.current_sequence <> 1 THEN
+            RAISE EXCEPTION 'Credit note sequence for % must start at 1', NEW.fiscal_year;
+          END IF;
+          RETURN NEW;
+        END IF;
+        IF NEW.fiscal_year <> OLD.fiscal_year
+          OR NEW.current_sequence <> OLD.current_sequence + 1 THEN
+          RAISE EXCEPTION 'Credit note sequence for % can only advance by one', OLD.fiscal_year;
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER trg_credit_note_sequences_forward_only
+      BEFORE INSERT OR UPDATE OR DELETE ON credit_note_sequences
+      FOR EACH ROW EXECUTE FUNCTION credit_note_sequence_forward_only();
+
+      CREATE TRIGGER trg_credit_note_sequences_no_truncate
+      BEFORE TRUNCATE ON credit_note_sequences
+      FOR EACH STATEMENT EXECUTE FUNCTION prevent_financial_truncate();
+
+      CREATE TABLE credit_notes (
+        id TEXT PRIMARY KEY,
+        credit_note_number TEXT NOT NULL UNIQUE,
+        invoice_id TEXT NOT NULL REFERENCES invoices (id) ON DELETE RESTRICT,
+        payment_id TEXT NOT NULL REFERENCES payments (id) ON DELETE RESTRICT,
+        refund_id TEXT NOT NULL UNIQUE REFERENCES payment_refunds (id) ON DELETE RESTRICT,
+        fiscal_year TEXT NOT NULL,
+        sequence_number BIGINT NOT NULL CHECK (sequence_number > 0),
+        issued_at TIMESTAMPTZ NOT NULL,
+        status TEXT NOT NULL DEFAULT 'ISSUED' CHECK (status IN ('ISSUED')),
+        taxable_amount_paise BIGINT NOT NULL CHECK (taxable_amount_paise >= 0),
+        cgst_paise BIGINT NOT NULL CHECK (cgst_paise >= 0),
+        sgst_paise BIGINT NOT NULL CHECK (sgst_paise >= 0),
+        igst_paise BIGINT NOT NULL CHECK (igst_paise >= 0),
+        total_gst_paise BIGINT NOT NULL CHECK (total_gst_paise >= 0),
+        total_amount_paise BIGINT NOT NULL CHECK (total_amount_paise > 0),
+        cgst_rate_basis_points INTEGER NOT NULL CHECK (cgst_rate_basis_points >= 0),
+        sgst_rate_basis_points INTEGER NOT NULL CHECK (sgst_rate_basis_points >= 0),
+        igst_rate_basis_points INTEGER NOT NULL CHECK (igst_rate_basis_points >= 0),
+        calculation_version TEXT NOT NULL,
+        rounding_policy TEXT NOT NULL,
+        reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+        created_at TIMESTAMPTZ NOT NULL,
+        CONSTRAINT credit_notes_fiscal_year_sequence_unique
+          UNIQUE (fiscal_year, sequence_number),
+        CONSTRAINT credit_notes_gst_sum_check
+          CHECK (total_gst_paise = cgst_paise + sgst_paise + igst_paise),
+        CONSTRAINT credit_notes_total_sum_check
+          CHECK (total_amount_paise = taxable_amount_paise + total_gst_paise)
+      );
+      CREATE INDEX credit_notes_invoice_id_idx ON credit_notes (invoice_id);
+      CREATE INDEX credit_notes_payment_id_idx ON credit_notes (payment_id);
+
+      CREATE TRIGGER trg_credit_notes_immutable
+      BEFORE UPDATE OR DELETE ON credit_notes
+      FOR EACH ROW EXECUTE FUNCTION prevent_financial_record_modification();
+
+      CREATE TRIGGER trg_credit_notes_no_truncate
+      BEFORE TRUNCATE ON credit_notes
+      FOR EACH STATEMENT EXECUTE FUNCTION prevent_financial_truncate();
+
+      CREATE FUNCTION credit_note_number_matches_sequence()
+      RETURNS TRIGGER AS $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM credit_note_sequences
+          WHERE fiscal_year = NEW.fiscal_year
+            AND current_sequence = NEW.sequence_number
+        ) THEN
+          RAISE EXCEPTION 'Credit note % does not take the number just allocated for %',
+            NEW.credit_note_number, NEW.fiscal_year;
+        END IF;
+        IF NEW.credit_note_number <>
+          'CN/' || NEW.fiscal_year || '/' || lpad(NEW.sequence_number::text, 6, '0') THEN
+          RAISE EXCEPTION 'Credit note number % does not match sequence % of %',
+            NEW.credit_note_number, NEW.sequence_number, NEW.fiscal_year;
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER trg_credit_notes_number_matches_sequence
+      BEFORE INSERT ON credit_notes
+      FOR EACH ROW EXECUTE FUNCTION credit_note_number_matches_sequence();
+
+      CREATE FUNCTION credit_note_within_invoice()
+      RETURNS TRIGGER AS $$
+      DECLARE
+        refund RECORD;
+        invoice RECORD;
+        snap RECORD;
+        prior RECORD;
+      BEGIN
+        -- The payment row first, the order invoice issuance and refunds use
+        PERFORM 1 FROM payments WHERE id = NEW.payment_id FOR UPDATE;
+
+        SELECT payment_id, status, amount_paise INTO refund
+          FROM payment_refunds WHERE id = NEW.refund_id;
+        IF NOT FOUND OR refund.payment_id <> NEW.payment_id THEN
+          RAISE EXCEPTION 'Refund % belongs to another payment than credit note %',
+            NEW.refund_id, NEW.credit_note_number;
+        END IF;
+        IF refund.status <> 'PROCESSED' THEN
+          RAISE EXCEPTION 'Refund % is % and can be credited only once PROCESSED',
+            NEW.refund_id, refund.status;
+        END IF;
+        IF NEW.total_amount_paise <> refund.amount_paise THEN
+          RAISE EXCEPTION 'Credit note % states % paise but refund % returned % paise',
+            NEW.credit_note_number, NEW.total_amount_paise, NEW.refund_id, refund.amount_paise;
+        END IF;
+
+        SELECT payment_id INTO invoice FROM invoices WHERE id = NEW.invoice_id;
+        IF NOT FOUND OR invoice.payment_id <> NEW.payment_id THEN
+          RAISE EXCEPTION 'Invoice % belongs to another payment than credit note %',
+            NEW.invoice_id, NEW.credit_note_number;
+        END IF;
+
+        SELECT taxable_amount_paise, cgst_paise, sgst_paise, igst_paise,
+               total_amount_paise, cgst_rate_basis_points,
+               sgst_rate_basis_points, igst_rate_basis_points
+          INTO snap FROM payment_tax_snapshots
+          WHERE payment_id = NEW.payment_id AND invoice_id = NEW.invoice_id;
+        IF NOT FOUND THEN
+          RAISE EXCEPTION 'Invoice % has no tax snapshot to credit against', NEW.invoice_id;
+        END IF;
+        IF NEW.cgst_rate_basis_points <> snap.cgst_rate_basis_points
+          OR NEW.sgst_rate_basis_points <> snap.sgst_rate_basis_points
+          OR NEW.igst_rate_basis_points <> snap.igst_rate_basis_points THEN
+          RAISE EXCEPTION 'Credit note % rates differ from the rates on the invoice',
+            NEW.credit_note_number;
+        END IF;
+
+        SELECT COALESCE(SUM(taxable_amount_paise), 0) AS taxable,
+               COALESCE(SUM(cgst_paise), 0) AS cgst,
+               COALESCE(SUM(sgst_paise), 0) AS sgst,
+               COALESCE(SUM(igst_paise), 0) AS igst,
+               COALESCE(SUM(total_amount_paise), 0) AS total
+          INTO prior FROM credit_notes WHERE invoice_id = NEW.invoice_id;
+        IF prior.taxable + NEW.taxable_amount_paise > snap.taxable_amount_paise
+          OR prior.cgst + NEW.cgst_paise > snap.cgst_paise
+          OR prior.sgst + NEW.sgst_paise > snap.sgst_paise
+          OR prior.igst + NEW.igst_paise > snap.igst_paise
+          OR prior.total + NEW.total_amount_paise > snap.total_amount_paise THEN
+          RAISE EXCEPTION 'Credit note % would credit more than invoice % holds (exceeds the invoice amount or a tax component)',
+            NEW.credit_note_number, NEW.invoice_id;
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER trg_credit_notes_within_invoice
+      BEFORE INSERT ON credit_notes
+      FOR EACH ROW EXECUTE FUNCTION credit_note_within_invoice();
+
+      CREATE TABLE credit_note_issuance_attempts (
+        refund_id TEXT PRIMARY KEY REFERENCES payment_refunds (id) ON DELETE RESTRICT,
+        attempts INTEGER NOT NULL CHECK (attempts > 0),
+        last_reason TEXT,
+        last_error TEXT NOT NULL,
+        last_attempt_at TIMESTAMPTZ NOT NULL,
+        next_attempt_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX credit_note_issuance_attempts_due_idx
+        ON credit_note_issuance_attempts (next_attempt_at);
+    `,
+  },
 ];

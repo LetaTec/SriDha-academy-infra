@@ -26,6 +26,8 @@ export const AUDIT_ACTION = {
   reconciliationQuarantined: 'RECONCILIATION_QUARANTINED',
   // Staff asked for a quarantined payment's refunds to be read again now
   reconciliationRetryRequested: 'RECONCILIATION_RETRY_REQUESTED',
+  // A credit note issued for a processed refund of an invoiced payment
+  creditNoteIssued: 'CREDIT_NOTE_ISSUED',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

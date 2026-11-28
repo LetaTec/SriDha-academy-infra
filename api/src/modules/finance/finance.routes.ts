@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AppContext } from '../../app/context.js';
 import type {
   AuditLogResponse,
+  CreditNoteDiscrepanciesResponse,
   HistoricalPaymentsReportResponse,
   InvoiceResponse,
   PaymentExceptionsResponse,
@@ -30,6 +31,7 @@ import {
   requestRefund,
 } from '../payments/payments.refunds.js';
 import { reconcilePendingRefunds } from '../payments/payments.refunds.reconciliation.js';
+import { listCreditNoteDiscrepancies } from './invoices/creditNotes.service.js';
 import { findInvoiceByPaymentId } from './invoices/invoices.repository.js';
 import {
   listTaxApprovals,
@@ -200,6 +202,34 @@ export const createFinanceRouter = (context: AppContext) => {
         );
       }
       res.json({ invoice, snapshot } satisfies InvoiceResponse);
+    },
+  );
+
+  // Credit notes against invoices and refunds (read-only: reports what is
+  // missing or does not agree, never repairs it)
+  router.get(
+    '/reconciliation/credit-notes',
+    requirePermission(context, 'viewFinanceReports'),
+    async (req, res) => {
+      const page = validate(pageQuery, req.query, 'query');
+      const report = await listCreditNoteDiscrepancies(
+        context.db,
+        context.now(),
+        page,
+      );
+      await recordAudit(context.db, {
+        actor: req.staff ?? null,
+        action: AUDIT_ACTION.reportExported,
+        entityType: 'REPORT',
+        entityId: 'CREDIT_NOTE_RECONCILIATION',
+        details: {
+          unresolvedCount: report.unresolvedCount,
+          limit: page.limit,
+          offset: page.offset,
+        },
+        at: context.now(),
+      });
+      res.json(report satisfies CreditNoteDiscrepanciesResponse);
     },
   );
 

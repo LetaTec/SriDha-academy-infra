@@ -3,6 +3,14 @@ import { describe, it, mock } from 'node:test';
 
 import { loadConfig } from '../config/env.js';
 import { createScriptedRazorpay } from '../test/fakeRazorpay.js';
+import {
+  countRows,
+  createInvoicedPayment,
+  createTestRefund,
+  recordTestApproval,
+  TEST_LATER,
+  TEST_PAID_AT,
+} from '../test/invoicing.js';
 import { startTestServer } from '../test/testServer.js';
 import { startFinanceJobs } from './finance.js';
 
@@ -60,6 +68,60 @@ describe('finance jobs', () => {
       await tick();
       assert.equal(sweeps, 2, 'the next tick runs once the first has ended');
       stop();
+    } finally {
+      mock.timers.reset();
+      await server.close();
+    }
+  });
+
+  it('credits processed refunds of invoiced payments in the hourly tick, once, and not while invoicing is off', async () => {
+    const razorpay = createScriptedRazorpay();
+    const server = await startTestServer({
+      paymentGateway: razorpay.gateway,
+      invoicingEnabled: true,
+    });
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    try {
+      await recordTestApproval(server.db);
+      const { payment } = await createInvoicedPayment(
+        server.db,
+        server.config,
+        {
+          at: TEST_PAID_AT,
+        },
+      );
+      await createTestRefund(server.db, {
+        paymentId: payment.paymentId,
+        amountPaise: 1500,
+      });
+
+      const settle = async () => {
+        for (let i = 0; i < 100; i += 1) await tick();
+      };
+      const stop = startFinanceJobs(
+        {
+          db: server.db,
+          now: () => TEST_LATER,
+          config: { ...server.config, invoicingEnabled: false },
+        },
+        razorpay.gateway,
+      );
+      mock.timers.tick(5 * 60 * 1000);
+      await settle();
+      assert.equal(await countRows(server.db, 'credit_notes'), 0);
+      stop();
+
+      const stopOn = startFinanceJobs(
+        { db: server.db, now: () => TEST_LATER, config: server.config },
+        razorpay.gateway,
+      );
+      mock.timers.tick(5 * 60 * 1000);
+      await settle();
+      assert.equal(await countRows(server.db, 'credit_notes'), 1);
+      mock.timers.tick(60 * 60 * 1000);
+      await settle();
+      assert.equal(await countRows(server.db, 'credit_notes'), 1);
+      stopOn();
     } finally {
       mock.timers.reset();
       await server.close();

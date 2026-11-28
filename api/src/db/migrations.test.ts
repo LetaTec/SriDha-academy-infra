@@ -894,3 +894,146 @@ describe('migration 035: payment hardening', () => {
     }
   });
 });
+
+describe('migration 036: credit notes', () => {
+  it('upgrades a populated 035 database: existing invoices and refunds untouched, credit notes guarded', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '036_credit_notes');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, role, created_at, updated_at)
+         VALUES ('u-mig-36', 'mig36@example.com', 'STUDENT', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO pre_registrations (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('pre-mig-36', 'u-mig-36', 'topic_accounts_gst_class_11', 'CONFIRMED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO tax_quotes (
+           id, quote_key, customer_email, item_type, item_id, customer_type,
+           taxable_amount_paise, gst_rate_basis_points, cgst_paise, sgst_paise,
+           igst_paise, total_gst_paise, total_amount_paise, supplier_state_code,
+           place_of_supply_state_code, supply_type, sac_code, calculation_version,
+           rounding_policy, status, expires_at, created_at)
+         VALUES ('q-mig-36', 'k', 'mig36@example.com', 'TOPIC', 'topic_accounts_gst_class_11',
+           'INDIVIDUAL', 10000, 1800, 900, 900, 0, 1800, 11800, '08', '08', 'INTRA_STATE',
+           '999293', 'v1', 'HALF_UP_COMPONENT_SUM', 'CONSUMED',
+           '2026-10-02T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payments (
+           id, user_id, pre_registration_id, amount_paise, currency, provider, provider_order_id,
+           provider_payment_id, status, billing_name, billing_email,
+           billing_mobile, paid_at, created_at, updated_at
+         )
+         VALUES (
+           'p-mig-36', 'u-mig-36', 'pre-mig-36', 11800, 'INR', 'RAZORPAY', 'ord-mig-36',
+           'pay-mig-36', 'PAID', 'Mig User', 'mig36@example.com',
+           '+91 98765 43210', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `UPDATE payments SET tax_status = 'QUOTED', tax_quote_id = 'q-mig-36' WHERE id = 'p-mig-36'`,
+      );
+      await db.query(
+        `INSERT INTO invoice_sequences (fiscal_year, current_sequence) VALUES ('26-27', 1)`,
+      );
+      await db.transaction(async tx => {
+        await tx.query(
+          `INSERT INTO invoices (id, invoice_number, payment_id, fiscal_year, sequence_number,
+             time_of_supply, issued_at, status, created_at, updated_at)
+           VALUES ('inv-mig-36', 'INV/26-27/000001', 'p-mig-36', '26-27', 1,
+             '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', 'ISSUED',
+             '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+        );
+        await tx.query(
+          `INSERT INTO payment_tax_snapshots (
+             id, payment_id, invoice_id, quote_id, supplier_legal_name, supplier_gstin,
+             supplier_state_code, supplier_address, recipient_name, recipient_email,
+             recipient_mobile, recipient_customer_type, recipient_address_line1,
+             recipient_city, recipient_state, recipient_state_code, recipient_pin_code,
+             place_of_supply_state_code, supply_type, sac_code, taxable_amount_paise,
+             gst_rate_basis_points, cgst_rate_basis_points, cgst_paise,
+             sgst_rate_basis_points, sgst_paise, igst_rate_basis_points, igst_paise,
+             total_gst_paise, total_amount_paise, calculation_version, rounding_policy,
+             created_at)
+           VALUES ('snap-mig-36', 'p-mig-36', 'inv-mig-36', 'q-mig-36', 'Supplier', '08AAGCL9166P1ZL',
+             '08', 'Addr', 'Mig User', 'mig36@example.com', '+91 98765 43210', 'INDIVIDUAL',
+             'Line 1', 'Jaipur', 'Rajasthan', '08', '302006', '08', 'INTRA_STATE', '999293',
+             10000, 1800, 900, 900, 900, 900, 0, 0, 1800, 11800, 'v1',
+             'HALF_UP_COMPONENT_SUM', '2026-10-01T00:00:00Z')`,
+        );
+      });
+      await db.query(
+        `INSERT INTO payment_refunds (id, payment_id, provider, provider_refund_id, amount_paise,
+           currency, status, source, created_at, updated_at, processed_at)
+         VALUES ('rf-mig-36', 'p-mig-36', 'RAZORPAY', 'rfnd_mig_36', 5900, 'INR', 'PROCESSED',
+           'FINANCE_ADMIN', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`,
+      );
+
+      await runMigrations(db);
+
+      // Everything that existed is as it was
+      assert.equal(
+        (
+          await db.get<{ n: number | string }>(
+            'SELECT COUNT(*) AS n FROM invoices',
+          )
+        )?.n,
+        1,
+      );
+      assert.equal(
+        (
+          await db.get<{ status: string }>(
+            `SELECT status FROM payment_refunds WHERE id = 'rf-mig-36'`,
+          )
+        )?.status,
+        'PROCESSED',
+      );
+      assert.equal(
+        (
+          await db.get<{ n: number | string }>(
+            'SELECT COUNT(*) AS n FROM credit_notes',
+          )
+        )?.n,
+        0,
+      );
+
+      // The refund can now be credited, exactly once, with the number
+      // allocated from its own sequence
+      await db.query(
+        `INSERT INTO credit_note_sequences (fiscal_year, current_sequence) VALUES ('26-27', 1)`,
+      );
+      const insert = (
+        id: string,
+        total: number,
+        taxable: number,
+        gst: number,
+      ) =>
+        db.query(
+          `INSERT INTO credit_notes (id, credit_note_number, invoice_id, payment_id, refund_id,
+             fiscal_year, sequence_number, issued_at, taxable_amount_paise, cgst_paise,
+             sgst_paise, igst_paise, total_gst_paise, total_amount_paise,
+             cgst_rate_basis_points, sgst_rate_basis_points, igst_rate_basis_points,
+             calculation_version, rounding_policy, reason, created_at)
+           VALUES ($1, 'CN/26-27/000001', 'inv-mig-36', 'p-mig-36', 'rf-mig-36',
+             '26-27', 1, '2026-10-03T00:00:00Z', $3, $4, $4, 0, $5, $2, 900, 900, 0, 'v1',
+             'PROPORTIONAL_COMPONENT_HALF_UP_TAXABLE_BALANCING', 'REFUND_PROCESSED',
+             '2026-10-03T00:00:00Z')`,
+          [id, total, taxable, gst / 2, gst],
+        );
+      await assert.rejects(insert('cn-bad', 5900, 5000, 900 + 1)); // 5000 + 901 != 5900
+      await insert('cn-ok', 5900, 5000, 900);
+      await assert.rejects(insert('cn-dup', 5900, 5000, 900));
+      await assert.rejects(db.query(`DELETE FROM credit_notes`), /immutable/);
+
+      await db.query(
+        `INSERT INTO credit_note_issuance_attempts (refund_id, attempts, last_error, last_attempt_at, next_attempt_at)
+         VALUES ('rf-mig-36', 1, 'x', '2026-10-03T00:00:00Z', '2026-10-03T01:00:00Z')`,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});

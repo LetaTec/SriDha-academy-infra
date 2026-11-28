@@ -7,6 +7,7 @@ import {
 } from '../modules/payments/payments.expiry.js';
 import { reconcileRefundedCaptures } from '../modules/payments/payments.providerRefunds.js';
 import { reconcilePendingRefunds } from '../modules/payments/payments.refunds.reconciliation.js';
+import { reconcileMissingCreditNotes } from '../modules/finance/invoices/creditNotes.service.js';
 import { reconcileMissingInvoices } from '../modules/finance/invoices/invoices.service.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -14,8 +15,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 5 * 60 * 1000;
 
 // Periodic finance maintenance jobs in the API process: payment expiry,
-// refund reconciliation polling, capture/refund discovery and invoice
-// issuance (which does nothing until invoicing is activated). Run in strict
+// refund reconciliation polling, capture/refund discovery, invoice issuance
+// and credit note issuance (both do nothing until invoicing is activated). Run in strict
 // order so expiry and refund discovery settle before invoicing checks
 // eligibility; an in-process guard prevents overlapping ticks. Safe across
 // instances via row locks and persistent cursors.
@@ -42,6 +43,11 @@ export const startFinanceJobs = (
       });
       await reconcileMissingInvoices(context).catch(error => {
         logger.error('jobs.invoice_reconciliation_failed', { error });
+      });
+      // After invoices, so a refund of a payment invoiced in this tick is
+      // credited in the same tick; does nothing while invoicing is inactive
+      await reconcileMissingCreditNotes(context).catch(error => {
+        logger.error('jobs.credit_note_reconciliation_failed', { error });
       });
     } finally {
       running = false;
