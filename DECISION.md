@@ -1772,3 +1772,43 @@ An adversarial review of commits `2132e06` and `91b1335` found no Critical issue
 Smaller fixes: the password-reset role check now happens inside the transaction after the code is claimed; the failed-payment and stale-payment sweeps pause between Razorpay calls; an ambiguous multi-capture payment is audited once instead of at every recheck; `payment_reconciliation_attempts` is in `NO_DELETE_TABLES`; tests now prove the pre-registration row lock and the sweep exclusions by mutation.
 
 Not changed, left as owner decisions (see `OWNER_DECISIONS_REQUIRED.md`): the checkout response still differs between a held seat (409) and an open one (200 with an order), so the existence of a seat for an email can be inferred; and a real `payment.captured` event with an unusable money field is stored and acknowledged but applied only by the buyer's verify call or the 96-hour sweep.
+
+## DEC-039: Credit-Note Engine, Stage 1 (Phase 4.2)
+
+- **Decision ID**: `DEC-039`
+- **Date**: `2026-11-29`
+- **Decision Title**: One immutable credit note per processed refund of an invoiced payment, issued by a job behind the invoicing switches, with proportional tax from the invoice snapshot
+- **Status**: Implemented and tested, committed locally, not pushed; migration `036_credit_notes` not applied to production. Nothing issues until invoicing is active (`INVOICING_ENABLED=true` plus an approved tax configuration), and invoicing is dormant (see DEC-021). Owner/CA confirmation pending for: the rounding policy, the credit-note financial-year basis, and the Section 34 treatment (`OWNER_DECISIONS_REQUIRED.md` T13).
+
+### 1. Context / Problem
+
+An issued invoice cannot change (database triggers refuse any update), and there was no credit note. A refund after invoicing left the invoice in force with nothing flagging it (found in the Phase 3 audit, D6). Payments refunded before invoicing are never invoiced (DEC-036); that rule is unchanged.
+
+### 2. Decision
+
+1. **A credit note is a new immutable document**, not a change to the invoice. Table `credit_notes` (migration 036), numbered `CN/<financial year>/<6 digits>` from its own gap-free sequence table, one per refund (`UNIQUE (refund_id)`).
+2. **Only a PROCESSED refund is credited.** Pending, under-review and failed refunds produce nothing; a refund that later becomes PROCESSED (including a failed one overridden to processed) is credited then. The default policy you set applies: each processed refund is credited for its amount, so partial refunds give several credit notes and the last one takes the remaining balance. This is an engineering default awaiting CA approval.
+3. **Tax comes from the invoice's immutable snapshot, never from today's configuration.** Policy `PROPORTIONAL_COMPONENT_HALF_UP_TAXABLE_BALANCING`: GST credited so far is `round_half_up(credited_gross x GST / invoice_total)` on the **running total**, split across CGST, SGST and IGST by largest remainder (ties to CGST, then SGST, then IGST); taxable value is refund minus GST, so the parts always add up to the refund. The credit that completes the invoice takes the exact remainders, so all credit notes sum to the invoice.
+4. **Issued by an hourly job, not inside the refund transaction.** `reconcileMissingCreditNotes` runs after `reconcileMissingInvoices` and follows invoice issuance's lock order (shared approval lock, payment row, refund row, sequence, insert). The same two switches gate it; while invoicing is inactive refunds simply wait and are credited when it is switched on.
+5. **The database enforces the invariants** (insert-time guard `credit_note_within_invoice`): the refund is PROCESSED and belongs to the invoice's payment, the credit equals the refund, the rates equal the snapshot's, and the credit notes of an invoice together never exceed its taxable value, CGST, SGST, IGST or total. Credit notes cannot be updated, deleted or truncated, and the application database role cannot modify them.
+6. **Reconciliation reports, never repairs:** `GET /api/finance/reconciliation/credit-notes` (permission `viewFinanceReports`, audited) lists processed refunds of invoiced payments with no credit note, credit notes that disagree with their refunds or invoice, and fully credited invoices.
+7. **Financial year** follows a named constant `CREDIT_NOTE_FISCAL_YEAR_BASIS`, default `ISSUE_DATE` like invoices; `REFUND_DATE` is supported. The choice is for the CA.
+
+### 3. Alternatives Considered
+
+- **Rounding each refund on its own** (`round_half_up(refund x component / total)`), as first proposed. It fails on many small refunds: on a 118-paise invoice with 18 paise IGST, 29 refunds of 4 paise credit 29 paise of IGST, which exceeds the invoice at the 19th refund and leaves that refund stuck without a credit note. Rounding the running total cannot overshoot.
+- **Creating the credit note inside the refund transaction.** It would take the invoice approval lock after the payment lock, the reverse of the order invoice issuance uses, and risk a deadlock with tax-approval recording.
+- **Changing the invoice status to CANCELLED.** Not possible: invoice rows are immutable by trigger, and a cancellation would hide the sale.
+- **Re-using `invoice_sequences` with a document-type column.** It would change a primary key and rewrite triggers on a live financial table; a separate sequence is additive.
+
+### 4. Reason
+
+A refunded sale must be traceable and corrected by a new, numbered document that points at the original, with tax derived from what was actually invoiced.
+
+### 5. Consequences / Trade-offs
+
+- **The odd paisa of an odd GST amount sits with CGST until a later credit evens it.** Documented, not a CA ruling.
+- **Credit notes are only as live as invoicing.** Invoicing cannot issue today (no production code marks a payment as tax-quoted), so no credit note will exist until that and the CA approval are in place.
+- **Stage 1 has no PDF, email, customer view or staff list/detail endpoint for credit notes.** Those are Stage 2.
+- **Migration 036** takes a brief share-row-exclusive lock on `payments`, `invoices` and `payment_refunds` for the foreign keys; the new tables are empty and `lock_timeout` is 10 seconds. To undo, only while `credit_notes` is empty: drop the three tables and three functions and delete the `schema_migrations` row (a credit note must never be deleted).
+- Tests: 13 calculator tests (including 300 seeded rounds of many small refunds), 26 service and database tests, 7 real-PostgreSQL tests (concurrent issuance of one refund, consecutive numbering under concurrency, cap under concurrent hand-written inserts, rollback without a numbering gap, lock order against tax-approval recording), a migration upgrade test and an application-role test (Verified in source: the test files under `api/src/modules/finance/`).
