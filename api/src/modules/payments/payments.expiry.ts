@@ -9,10 +9,13 @@ import {
   EVENT_SOURCE,
 } from './payments.lifecycle.js';
 import {
+  DEFAULT_RATE_LIMIT_MS,
   recordProviderRefunds,
+  sleep,
   syncPaymentRefundsFromGateway,
 } from './payments.providerRefunds.js';
 import {
+  hasAmbiguousCaptureAudit,
   listFailedPaymentsForCapture,
   listUnsettledPaymentsBefore,
   RECONCILIATION_TASK,
@@ -125,6 +128,7 @@ const applyProviderCapture = async (
 export const expireStalePayments = async (
   context: Pick<AppContext, 'db' | 'now'>,
   gateway: PaymentGateway,
+  options: { rateLimitMs?: number } = {},
 ) => {
   const now = context.now();
   const cutoff = new Date(now.getTime() - PAYMENT_EXPIRY_AFTER_HOURS * HOUR_MS);
@@ -134,7 +138,10 @@ export const expireStalePayments = async (
   );
   const result = { expired: 0, captured: 0, skipped: 0 };
 
-  for (const payment of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    // Sequential Razorpay calls are spaced, as in the refund sweeps
+    if (i > 0) await sleep(options.rateLimitMs ?? DEFAULT_RATE_LIMIT_MS);
+    const payment = candidates[i];
     const paymentId = String(payment.id);
     const orderId = String(payment.provider_order_id);
 
@@ -202,6 +209,7 @@ export const FAILED_RECHECK_BATCH = 100;
 export const reconcileFailedPayments = async (
   context: Pick<AppContext, 'db' | 'now'>,
   gateway: PaymentGateway,
+  options: { rateLimitMs?: number } = {},
 ) => {
   const now = context.now();
   const result = {
@@ -225,7 +233,9 @@ export const reconcileFailedPayments = async (
     limit: FAILED_RECHECK_BATCH,
   });
 
-  for (const payment of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (i > 0) await sleep(options.rateLimitMs ?? DEFAULT_RATE_LIMIT_MS);
+    const payment = candidates[i];
     const paymentId = String(payment.id);
     const orderId = String(payment.provider_order_id);
     const at = context.now().toISOString();
@@ -254,24 +264,34 @@ export const reconcileFailedPayments = async (
       item => isCaptured(item) && item.orderId === orderId,
     );
     if (capturedPayments.length > 1) {
-      logger.error('payments.failed_payment_ambiguous_captures', {
-        paymentId,
-        providerOrderId: orderId,
-        providerPaymentIds: capturedPayments.map(item => item.id),
-      });
-      await recordAudit(context.db, {
-        actor: null,
-        action: AUDIT_ACTION.duplicateCaptureOnOrder,
-        entityType: 'payment',
-        entityId: paymentId,
-        details: {
+      // Rechecked every spacing, but reported once per set of captures
+      const providerPaymentIds = capturedPayments.map(item => item.id).sort();
+      if (
+        !(await hasAmbiguousCaptureAudit(
+          context.db,
+          paymentId,
+          providerPaymentIds,
+        ))
+      ) {
+        logger.error('payments.failed_payment_ambiguous_captures', {
+          paymentId,
           providerOrderId: orderId,
-          providerPaymentIds: capturedPayments.map(item => item.id),
-          paymentStatus: 'FAILED',
-          note: 'More than one captured payment on an order recorded as failed; nothing was applied',
-        },
-        at: now,
-      });
+          providerPaymentIds,
+        });
+        await recordAudit(context.db, {
+          actor: null,
+          action: AUDIT_ACTION.duplicateCaptureOnOrder,
+          entityType: 'payment',
+          entityId: paymentId,
+          details: {
+            providerOrderId: orderId,
+            providerPaymentIds,
+            paymentStatus: 'FAILED',
+            note: 'More than one captured payment on an order recorded as failed; nothing was applied',
+          },
+          at: now,
+        });
+      }
       result.ambiguous += 1;
       await fail('AMBIGUOUS');
       continue;

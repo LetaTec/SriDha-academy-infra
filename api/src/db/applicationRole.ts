@@ -25,6 +25,7 @@ export const NO_DELETE_TABLES = [
   'payment_refunds',
   'payment_exceptions',
   'payment_refund_syncs',
+  'payment_reconciliation_attempts',
   'finance_job_cursors',
 ] as const;
 

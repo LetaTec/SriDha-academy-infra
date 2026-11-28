@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 
 import type { AppContext } from '../../app/context.js';
 import { ERROR_CODE } from '../../http/errors.js';
@@ -23,6 +23,9 @@ import {
 import {
   insertPaymentException,
   insertRefund,
+  listOlderConfirmedPaymentsForRefundCheck,
+  listPaymentsAwaitingProviderRefunds,
+  listRecentPaidPaymentsForRefundCheck,
   PAYMENT_EXCEPTION_KIND,
 } from './payments.repository.js';
 import { verifyPayment } from './payments.service.js';
@@ -383,10 +386,19 @@ describe('payment exceptions resolve on the current refund state (D1)', () => {
     assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
   });
 
-  it('allows SEAT_CONFIRMED after a clean sync that finds no refund at all', async () => {
+  it('allows SEAT_CONFIRMED after a clean sync that finds no refund when the provider reported none at capture', async () => {
     const order = await h.checkout('d1none@example.com');
     const pid = 'pay_d1none';
-    await h.capture(order, pid, { amount_refunded: 1500 });
+    // The provider reported no refund at capture (the exception was opened
+    // by something else, such as an early refund event that was never a
+    // refund Razorpay lists); the frozen details are immutable
+    await insertPaymentException(h.server.db, {
+      paymentId: order.paymentId,
+      providerPaymentId: pid,
+      kind: PAYMENT_EXCEPTION_KIND.capturedThenRefunded,
+      details: { providerRefundedPaise: 0, fullyRefunded: null },
+      createdAt: h.context().now().toISOString(),
+    });
     const exception = await h.exceptionOf(
       order.paymentId,
       'CAPTURED_THEN_REFUNDED',
@@ -395,6 +407,26 @@ describe('payment exceptions resolve on the current refund state (D1)', () => {
     assert.equal(await syncAfterException(order, pid), 'synced');
     const resolved = await h.resolve(exception.id, 'SEAT_CONFIRMED');
     assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+  });
+
+  it('refuses SEAT_CONFIRMED when the provider reported a refund at capture but a clean sync finds no refund on record', async () => {
+    const order = await h.checkout('d1refuse@example.com');
+    const pid = 'pay_d1refuse';
+    await h.capture(order, pid, { amount_refunded: order.amountPaise });
+    const exception = await h.exceptionOf(
+      order.paymentId,
+      'CAPTURED_THEN_REFUNDED',
+    );
+    h.fake.paymentRefunds.set(pid, []);
+    assert.equal(await syncAfterException(order, pid), 'synced');
+    const refused = await h.resolve(exception.id, 'SEAT_CONFIRMED');
+    assert.equal(refused.status, 400);
+    assert.equal(
+      refused.body.code,
+      ERROR_CODE.paymentExceptionResolutionInvalid,
+    );
+    assert.match(refused.body.message, /inconsistent|Razorpay/);
+    assert.equal(await h.seatStatus(order.paymentId), 'PENDING_PAYMENT');
   });
 
   it('refuses SEAT_CONFIRMED while a refund is pending, and after one processed in full', async () => {
@@ -927,6 +959,80 @@ describe('a payment recorded FAILED that Razorpay captured (D3, N1)', () => {
       'pay_d3amb_a',
       'pay_d3amb_b',
     ]);
+  });
+
+  it('audits an ambiguous payment once however often it is rechecked, and still rechecks it', async () => {
+    const order = await h.checkout('d3amb-once@example.com');
+    await failPayment(order, 'pay_d3once_try');
+    h.fake.orderPayments.set(order.orderId, [
+      providerCaptured(order, 'pay_d3once_a'),
+      providerCaptured(order, 'pay_d3once_b'),
+    ]);
+    for (let run = 0; run < 3; run += 1) {
+      h.advance(FAILED_RECHECK_SPACING_MS + 1000);
+      await reconcileFailedPayments(h.context(), h.fake.gateway);
+    }
+    // rechecked every time: three attempts, all ambiguous
+    const attempt = await h.server.db.get<{
+      attempts: number;
+      last_error: string;
+    }>(
+      `SELECT attempts, last_error FROM payment_reconciliation_attempts
+       WHERE payment_id = $1 AND task = 'FAILED_CAPTURE_CHECK'`,
+      [order.paymentId],
+    );
+    assert.equal(Number(attempt?.attempts), 3);
+    assert.equal(attempt?.last_error, 'AMBIGUOUS');
+    const entries = (await h.audit(order.paymentId)).filter(
+      row => row.action === 'DUPLICATE_CAPTURE_ON_ORDER',
+    );
+    assert.equal(entries.length, 1);
+
+    // A different set of captures is news: audited again
+    h.fake.orderPayments.set(order.orderId, [
+      providerCaptured(order, 'pay_d3once_a'),
+      providerCaptured(order, 'pay_d3once_c'),
+    ]);
+    h.advance(FAILED_RECHECK_SPACING_MS + 1000);
+    await reconcileFailedPayments(h.context(), h.fake.gateway);
+    assert.equal(
+      (await h.audit(order.paymentId)).filter(
+        row => row.action === 'DUPLICATE_CAPTURE_ON_ORDER',
+      ).length,
+      2,
+    );
+  });
+
+  it('ignores a captured payment that belongs to a different order', async () => {
+    const order = await h.checkout('d3other@example.com');
+    await failPayment(order, 'pay_d3other_try');
+    h.fake.orderPayments.set(order.orderId, [
+      providerCaptured(order, 'pay_d3other_mine'),
+      {
+        ...providerCaptured(order, 'pay_d3other_foreign'),
+        orderId: 'order_somebody_else',
+      },
+    ]);
+    h.advance(2 * HOUR_MS);
+    const result = await reconcileFailedPayments(h.context(), h.fake.gateway);
+    assert.equal(result.ambiguous, 0);
+    assert.equal(result.captured, 1);
+    assert.equal(await h.paymentStatus(order.paymentId), 'PAID');
+  });
+
+  it('spaces its Razorpay calls', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      const order = await h.checkout(`d3space${i}b@example.com`);
+      await failPayment(order, `pay_d3spaceb_${i}`);
+      h.fake.orderPayments.set(order.orderId, []);
+    }
+    h.advance(2 * HOUR_MS);
+    const started = Date.now();
+    const result = await reconcileFailedPayments(h.context(), h.fake.gateway, {
+      rateLimitMs: 60,
+    });
+    assert.equal(result.checked, 3);
+    assert.ok(Date.now() - started >= 110, 'two gaps of 60 ms');
   });
 
   it('does not apply a captured payment whose amount differs from the order, and counts an unreadable answer as an attempt', async () => {
@@ -1488,5 +1594,278 @@ describe('webhook money fields are stored and judged, never trusted (D12)', () =
       ),
       0,
     );
+  });
+});
+
+describe('leaving quarantine (refund sync)', () => {
+  let h: Awaited<ReturnType<typeof startHarness>>;
+  before(async () => {
+    h = await startHarness();
+  });
+  after(() => h.close());
+
+  const noSweeps = {
+    rateLimitMs: 0,
+    dailyBatchSize: 0,
+    historicalBatchSize: 0,
+  };
+  const WEEK_MS = 7 * 24 * HOUR_MS;
+  const foreign = (id: string) => [
+    h.providerRefund(`rfnd_${id}`, 'pay_somebody_else', 100, 'processed'),
+  ];
+
+  // A payment the sweeps quarantined: its refund list is always rejected
+  const quarantineByRejection = async (id: string, capture = {}) => {
+    const order = await h.checkout(`${id}@example.com`);
+    await h.capture(order, `pay_${id}`, capture);
+    h.fake.paymentRefunds.set(`pay_${id}`, foreign(id));
+    for (let i = 0; i < 5; i += 1) {
+      await syncPaymentRefundsFromGateway(
+        h.context(),
+        h.fake.gateway,
+        order.paymentId,
+        `pay_${id}`,
+      );
+    }
+    assert.equal(await attemptStatus(order.paymentId), 'QUARANTINED');
+    return order;
+  };
+
+  // Each test starts without quarantined payments left by the others
+  beforeEach(async () => {
+    await h.server.db.query('DELETE FROM payment_reconciliation_attempts');
+  });
+
+  const attempt = (paymentId: string) =>
+    h.server.db.get<{
+      status: string;
+      attempts: number;
+      last_attempt_at: string | Date;
+    }>(
+      `SELECT status, attempts, last_attempt_at FROM payment_reconciliation_attempts
+       WHERE payment_id = $1 AND task = 'REFUND_SYNC'`,
+      [paymentId],
+    );
+  const attemptStatus = async (paymentId: string) =>
+    (await attempt(paymentId))?.status;
+  const quarantineAudits = async (paymentId: string) =>
+    (await h.audit(paymentId)).filter(
+      row => row.action === 'RECONCILIATION_QUARANTINED',
+    ).length;
+
+  it('no sweep tier or urgent list offers a quarantined payment', async () => {
+    const plain = await h.checkout('qlist-plain@example.com');
+    await h.capture(plain, 'pay_qlist_plain');
+    const refunded = await h.checkout('qlist-refunded@example.com');
+    await h.capture(refunded, 'pay_qlist_refunded', { amount_refunded: 100 });
+
+    const ids = async () => ({
+      daily: (
+        await listRecentPaidPaymentsForRefundCheck(h.server.db, {
+          sinceIso: '2020-01-01T00:00:00.000Z',
+          cursorPaidAt: null,
+          cursorPaymentId: null,
+          limit: 500,
+        })
+      ).map(row => row.id),
+      historical: (
+        await listOlderConfirmedPaymentsForRefundCheck(h.server.db, {
+          beforeIso: '2100-01-01T00:00:00.000Z',
+          cursorPaidAt: null,
+          cursorPaymentId: null,
+          limit: 500,
+        })
+      ).map(row => row.id),
+      urgent: (
+        await listPaymentsAwaitingProviderRefunds(
+          h.server.db,
+          500,
+          h.context().now(),
+        )
+      ).map(row => row.id),
+    });
+    const before = await ids();
+    assert.ok(before.daily.includes(plain.paymentId));
+    assert.ok(before.historical.includes(plain.paymentId));
+    assert.ok(before.urgent.includes(refunded.paymentId));
+
+    for (const order of [plain, refunded]) {
+      await h.server.db.query(
+        `INSERT INTO payment_reconciliation_attempts
+           (payment_id, task, status, attempts, first_failed_at,
+            last_attempt_at, last_error, quarantined_at)
+         VALUES ($1, 'REFUND_SYNC', 'QUARANTINED', 5, $2, $2, 'REJECTED', $2)`,
+        [order.paymentId, h.context().now().toISOString()],
+      );
+    }
+    const after = await ids();
+    assert.ok(!after.daily.includes(plain.paymentId), 'daily tier');
+    assert.ok(!after.historical.includes(plain.paymentId), 'historical tier');
+    assert.ok(!after.urgent.includes(refunded.paymentId), 'urgent tier');
+  });
+
+  it('the hourly job re-offers a quarantined payment at most once a week; a clean read lifts it, a failure keeps it without a second audit row', async () => {
+    const fixable = await quarantineByRejection('qauto-fixable');
+    const broken = await quarantineByRejection('qauto-broken');
+    assert.equal(await quarantineAudits(broken.paymentId), 1);
+
+    h.advance(WEEK_MS - HOUR_MS);
+    const early = await reconcileRefundedCaptures(
+      h.context(),
+      h.fake.gateway,
+      noSweeps,
+    );
+    assert.equal(early.quarantineRetried, 0);
+
+    h.advance(2 * HOUR_MS);
+    h.fake.paymentRefunds.set('pay_qauto-fixable', []);
+    const brokenBefore = await attempt(broken.paymentId);
+    const run = await reconcileRefundedCaptures(
+      h.context(),
+      h.fake.gateway,
+      noSweeps,
+    );
+    assert.equal(run.quarantineRetried, 2);
+    assert.equal(await attemptStatus(fixable.paymentId), 'RETRYING');
+    const brokenAfter = await attempt(broken.paymentId);
+    assert.equal(brokenAfter?.status, 'QUARANTINED');
+    assert.equal(
+      Number(brokenAfter?.attempts),
+      Number(brokenBefore?.attempts) + 1,
+    );
+    assert.ok(
+      new Date(String(brokenAfter?.last_attempt_at)).getTime() >
+        new Date(String(brokenBefore?.last_attempt_at)).getTime(),
+    );
+    assert.equal(await quarantineAudits(broken.paymentId), 1);
+
+    // not again for another week
+    h.advance(HOUR_MS);
+    const again = await reconcileRefundedCaptures(
+      h.context(),
+      h.fake.gateway,
+      noSweeps,
+    );
+    assert.equal(again.quarantineRetried, 0);
+    h.advance(WEEK_MS);
+    const later = await reconcileRefundedCaptures(
+      h.context(),
+      h.fake.gateway,
+      noSweeps,
+    );
+    assert.equal(later.quarantineRetried, 1);
+    assert.equal(await quarantineAudits(broken.paymentId), 1);
+  });
+
+  it('re-offers at most 20 quarantined payments per run', async () => {
+    const orders: Order[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const order = await h.checkout(`qbound${i}@example.com`);
+      await h.capture(order, `pay_qbound_${i}`);
+      h.fake.paymentRefunds.set(`pay_qbound_${i}`, []);
+      await h.server.db.query(
+        `INSERT INTO payment_reconciliation_attempts
+           (payment_id, task, status, attempts, first_failed_at,
+            last_attempt_at, last_error, quarantined_at)
+         VALUES ($1, 'REFUND_SYNC', 'QUARANTINED', 5, $2, $2, 'REJECTED', $2)`,
+        [order.paymentId, h.context().now().toISOString()],
+      );
+      orders.push(order);
+    }
+    h.advance(WEEK_MS + HOUR_MS);
+    const run = await reconcileRefundedCaptures(
+      h.context(),
+      h.fake.gateway,
+      noSweeps,
+    );
+    assert.equal(run.quarantineRetried, 20);
+    const left = await h.server.db.get<{ n: string }>(
+      `SELECT COUNT(*) AS n FROM payment_reconciliation_attempts
+       WHERE status = 'QUARANTINED' AND payment_id = ANY($1::text[])`,
+      [orders.map(order => order.paymentId)],
+    );
+    assert.equal(Number(left?.n), 5);
+  });
+
+  it('staff retry a quarantined refund sync now: audited, strict, only for quarantined payments, and it unblocks SEAT_CONFIRMED', async () => {
+    const order = await quarantineByRejection('qstaff', {
+      amount_refunded: 1500,
+    });
+    const exception = await h.exceptionOf(
+      order.paymentId,
+      'CAPTURED_THEN_REFUNDED',
+    );
+    const staff = await h.server.signInStaff(FINANCE);
+    const url = `/api/finance/reconciliation-quarantine/${order.paymentId}/retry`;
+
+    // Without a clean sync the seat cannot be confirmed
+    assert.equal((await h.resolve(exception.id, 'SEAT_CONFIRMED')).status, 400);
+
+    const strict = await staff.request(
+      'POST',
+      url,
+      { note: 'checking', other: 1 },
+      ORIGIN,
+    );
+    assert.equal(strict.status, 400);
+    assert.equal(strict.body.code, ERROR_CODE.requestValidationFailed);
+
+    // Still broken at Razorpay: one attempt, still quarantined
+    h.advance(1000);
+    const still = await staff.request('POST', url, {}, ORIGIN);
+    assert.equal(still.status, 200, JSON.stringify(still.body));
+    assert.equal(still.body.paymentId, order.paymentId);
+    assert.equal(still.body.outcome, 'quarantined');
+    assert.equal(still.body.quarantined, true);
+
+    // Razorpay's list is now readable
+    h.fake.paymentRefunds.set('pay_qstaff', [
+      h.providerRefund('rfnd_qstaff_ok', 'pay_qstaff', 1500, 'failed'),
+    ]);
+    h.advance(1000);
+    const lifted = await staff.request(
+      'POST',
+      url,
+      { note: 'Razorpay fixed' },
+      ORIGIN,
+    );
+    assert.equal(lifted.status, 200, JSON.stringify(lifted.body));
+    assert.equal(lifted.body.outcome, 'synced');
+    assert.equal(lifted.body.quarantined, false);
+    assert.equal(await attemptStatus(order.paymentId), 'RETRYING');
+
+    const retried = (await h.audit(order.paymentId)).filter(
+      row => row.action === 'RECONCILIATION_RETRY_REQUESTED',
+    );
+    assert.equal(retried.length, 2);
+    assert.equal(retried[1].details.note, 'Razorpay fixed');
+    assert.equal(retried[1].details.outcome, 'synced');
+
+    // No longer quarantined: nothing to retry
+    const gone = await staff.request('POST', url, {}, ORIGIN);
+    assert.equal(gone.status, 404);
+    const unknown = await staff.request(
+      'POST',
+      '/api/finance/reconciliation-quarantine/pay_nope/retry',
+      {},
+      ORIGIN,
+    );
+    assert.equal(unknown.status, 404);
+
+    const resolved = await h.resolve(exception.id, 'SEAT_CONFIRMED');
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+  });
+
+  it('only staff who manage refunds can retry', async () => {
+    const order = await quarantineByRejection('qperm');
+    const student = h.server.createClient();
+    const anonymous = await student.request(
+      'POST',
+      `/api/finance/reconciliation-quarantine/${order.paymentId}/retry`,
+      {},
+      ORIGIN,
+    );
+    assert.ok([401, 403].includes(anonymous.status));
+    assert.equal(await attemptStatus(order.paymentId), 'QUARANTINED');
   });
 });

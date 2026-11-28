@@ -265,6 +265,16 @@ export type QuarantinedReconciliationsResponse = {
   quarantined: QuarantinedReconciliation[];
 };
 
+// Staff ask for a quarantined payment's Razorpay refunds to be read once now
+export type RetryQuarantinedReconciliationRequest = { note?: string };
+
+export type RetryQuarantinedReconciliationResponse = {
+  paymentId: string;
+  // 'synced' lifted the quarantine; 'quarantined' means it is still stuck
+  outcome: 'synced' | 'rejected' | 'failed' | 'quarantined';
+  quarantined: boolean;
+};
+
 export type ResolvePaymentExceptionRequest = {
   resolution: PaymentExceptionResolution;
   note: string;

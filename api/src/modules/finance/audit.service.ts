@@ -24,6 +24,8 @@ export const AUDIT_ACTION = {
   duplicateCaptureOnOrder: 'DUPLICATE_CAPTURE_ON_ORDER',
   // Background reconciliation gave up on a payment (needs a person)
   reconciliationQuarantined: 'RECONCILIATION_QUARANTINED',
+  // Staff asked for a quarantined payment's refunds to be read again now
+  reconciliationRetryRequested: 'RECONCILIATION_RETRY_REQUESTED',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

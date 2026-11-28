@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
+import type { AppContext } from '../../app/context.js';
 import type {
   PaymentException,
   PaymentExceptionKind,
   PaymentExceptionResolution,
   QuarantinedReconciliation,
+  RetryQuarantinedReconciliationRequest,
+  RetryQuarantinedReconciliationResponse,
   ResolvePaymentExceptionRequest,
 } from '../../contracts/finance.js';
 import {
@@ -26,9 +29,12 @@ import {
   resolveBatchAvailability,
   toDateOnly,
 } from '../catalogue/catalogue.repository.js';
+import type { PaymentGateway } from '../payments/gateway.js';
+import { syncPaymentRefundsFromGateway } from '../payments/payments.providerRefunds.js';
 import {
   countUnmatchedRefundEvents,
   findPaymentRefundSync,
+  findQuarantinedRefundSync,
   hasSeatBlockingException,
   listQuarantinedReconciliations,
   summarizeRefunds,
@@ -75,6 +81,10 @@ import {
 //   any pending refund           -> refused, wait for Razorpay to settle it
 //   unmatched refund events      -> refused until they are imported
 //   no clean refund sync since the exception opened -> refused
+//   Razorpay's refunded amount at capture (providerRefundedPaise, frozen
+//   history) exceeds processed + pending + failed refunds on record
+//                                -> refused (an inconsistency: inspect it in
+//                                   Razorpay; not money the academy holds)
 //   otherwise (every known refund FAILED, none, or only a partial one
 //   processed)                   -> allowed, then the same seat, batch and
 //                                   capacity gates as any seat confirmation
@@ -161,6 +171,53 @@ export const listQuarantined = async (
       buyerEmail: row.billing_email === null ? null : String(row.billing_email),
     }),
   );
+
+export const retryQuarantinedSchema = z.strictObject({
+  note: z.string().trim().min(1).max(1000).optional(),
+}) satisfies z.ZodType<RetryQuarantinedReconciliationRequest>;
+
+// One Razorpay read now for a payment whose refund sync is quarantined: the
+// same sync as the sweeps (a clean read lifts the quarantine, a failure
+// keeps it). Audited with who asked and what came of it.
+export const retryQuarantinedRefundSync = async (
+  context: Pick<AppContext, 'db' | 'now'>,
+  gateway: PaymentGateway,
+  actor: { userId: string; role: string },
+  paymentId: string,
+  input: z.infer<typeof retryQuarantinedSchema>,
+): Promise<RetryQuarantinedReconciliationResponse> => {
+  const providerPaymentId = await findQuarantinedRefundSync(
+    context.db,
+    paymentId,
+  );
+  if (!providerPaymentId) {
+    throw new ApiError(
+      404,
+      ERROR_CODE.notFound,
+      'This payment has no quarantined refund sync to retry',
+    );
+  }
+  const outcome = await syncPaymentRefundsFromGateway(
+    context,
+    gateway,
+    paymentId,
+    providerPaymentId,
+  );
+  await recordAudit(context.db, {
+    actor,
+    action: AUDIT_ACTION.reconciliationRetryRequested,
+    entityType: 'payment',
+    entityId: paymentId,
+    details: {
+      task: 'REFUND_SYNC',
+      providerPaymentId,
+      outcome,
+      note: input.note ?? null,
+    },
+    at: context.now(),
+  });
+  return { paymentId, outcome, quarantined: outcome === 'quarantined' };
+};
 
 const invalidResolution = (message: string) =>
   new ApiError(400, ERROR_CODE.paymentExceptionResolutionInvalid, message);
@@ -283,8 +340,8 @@ export const resolvePaymentException = async (
             'Unmatched refund events remain for this payment; wait for refund reconciliation before confirming a seat',
           );
         }
+        const details = (row.details ?? {}) as Record<string, unknown>;
         if (!syncedSinceException) {
-          const details = (row.details ?? {}) as Record<string, unknown>;
           if (details.fullyRefunded === true) {
             // History, not input: the current refunds are read first
             throw invalidResolution(
@@ -293,6 +350,21 @@ export const resolvePaymentException = async (
           }
           throw invalidResolution(
             'Provider refund reconciliation is incomplete; wait until Razorpay refunds are recorded after this exception before confirming a seat',
+          );
+        }
+        // Razorpay said at capture that money was refunded, yet the refunds
+        // on record (processed, pending or failed: a failed one still shows
+        // the provider's list is consistent) do not account for it. That is
+        // an inconsistency to inspect, not money the academy holds.
+        const providerRefundedPaise = Number(
+          details.providerRefundedPaise ?? 0,
+        );
+        if (
+          providerRefundedPaise >
+          refunds.processed + refunds.pending + refunds.failed
+        ) {
+          throw invalidResolution(
+            'Razorpay reported a refund for this payment when it was captured, but no matching refund is on record; wait for refund reconciliation and inspect the payment in Razorpay before deciding',
           );
         }
       }

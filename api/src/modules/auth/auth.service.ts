@@ -551,6 +551,12 @@ export const confirmPasswordReset = async (
     );
     if (!isClaimed) throw invalidResetCode();
 
+    // The role was read before this transaction: it may have changed since.
+    // A team account never gets a password through a reset code.
+    if ((await findUserRole(tx, userId)) !== USER_ROLE.student) {
+      throw invalidResetCode();
+    }
+
     await updatePasswordHash(tx, userId, passwordHash, now.toISOString());
     // A password change signs the account out everywhere.
     await deleteUserSessions(context, userId, tx);

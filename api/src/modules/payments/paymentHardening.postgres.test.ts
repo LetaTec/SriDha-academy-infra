@@ -16,6 +16,7 @@ import {
 } from '../../test/postgres.js';
 import { resolvePaymentException } from '../finance/paymentExceptions.service.js';
 import { applyPaymentEvent, EVENT_SOURCE } from './payments.lifecycle.js';
+import { reopenPreRegistrationForPayment } from './payments.repository.js';
 import { createCheckout, createCheckoutSchema } from './payments.service.js';
 
 // Real PostgreSQL proof of the two races this hardening closes: a second
@@ -180,6 +181,93 @@ describe(
           outcome.error.code === ERROR_CODE.checkoutUnavailable,
         'the checkout is refused, not served',
       );
+      assert.equal(await preRegistrationStatus(first.paymentId), 'CONFIRMED');
+    });
+
+    const preRegistrationIdOf = async (paymentId: string) =>
+      String(
+        (
+          await db.get<{ pre_registration_id: string }>(
+            'SELECT pre_registration_id FROM payments WHERE id = $1',
+            [paymentId],
+          )
+        )?.pre_registration_id,
+      );
+
+    // Proves the row lock itself. The row is already committed CONFIRMED, so
+    // a checkout that read it without locking would be refused at once; one
+    // that locks must wait for the other connection's lock, and only then
+    // be refused. (The guarded update alone cannot show this: it also waits.)
+    it('a checkout locks the pre-registration: it waits for another connection holding it, then is refused', async () => {
+      const email = `d7.lock.${suffix}@example.com`;
+      const first = await checkout(email, 'PRE_REGISTRATION');
+      const preId = await preRegistrationIdOf(first.paymentId);
+      await ownerDb.query(
+        `UPDATE pre_registrations SET status = 'CONFIRMED' WHERE id = $1`,
+        [preId],
+      );
+
+      let release!: () => void;
+      const hold = new Promise<void>(resolve => (release = resolve));
+      let locked!: () => void;
+      const isLocked = new Promise<void>(resolve => (locked = resolve));
+      const holder = transaction(db, async tx => {
+        await tx.get(
+          'SELECT 1 FROM pre_registrations WHERE id = $1 FOR UPDATE',
+          [preId],
+        );
+        locked();
+        await hold;
+      });
+      await isLocked;
+
+      let settled = false;
+      const second = checkout(email, 'PRE_REGISTRATION').then(
+        value => {
+          settled = true;
+          return { value };
+        },
+        error => {
+          settled = true;
+          return { error };
+        },
+      );
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const waited = !settled;
+      // Always let go, so a failing assertion cannot leave the lock held
+      release();
+      await holder;
+      assert.equal(waited, true, 'still waiting for the lock');
+      const outcome = await second;
+      assert.ok(
+        'error' in outcome &&
+          outcome.error instanceof ApiError &&
+          outcome.error.code === ERROR_CODE.checkoutUnavailable,
+      );
+      assert.equal(await preRegistrationStatus(first.paymentId), 'CONFIRMED');
+    });
+
+    // The guarded update on its own: a capture committed CONFIRMED between
+    // the checkout's read and its update must survive the update
+    it('reopening a pre-registration never changes one that is CONFIRMED', async () => {
+      const first = await checkout(
+        `d7.guard.${suffix}@example.com`,
+        'PRE_REGISTRATION',
+      );
+      const preId = await preRegistrationIdOf(first.paymentId);
+      await ownerDb.query(
+        `UPDATE pre_registrations SET status = 'CONFIRMED' WHERE id = $1`,
+        [preId],
+      );
+      const changed = await transaction(db, tx =>
+        reopenPreRegistrationForPayment(
+          tx,
+          preId,
+          'PENDING_PAYMENT',
+          START.toISOString(),
+        ),
+      );
+      assert.equal(changed, false);
       assert.equal(await preRegistrationStatus(first.paymentId), 'CONFIRMED');
     });
 

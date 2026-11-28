@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import type { AppContext } from '../../app/context.js';
 import {
   startTestServer,
   TEST_SUPER_ADMIN_EMAIL,
 } from '../../test/testServer.js';
+
+import { confirmPasswordReset } from './auth.service.js';
 
 const PASSWORD = 'correct-horse-1';
 
@@ -91,6 +94,54 @@ describe('forgot password codes', () => {
       [TEST_SUPER_ADMIN_EMAIL],
     );
     assert.equal(admin?.password_hash, null);
+  });
+
+  it('refuses the reset when the account became staff after the code was checked', async () => {
+    await signUp('promoted@example.com');
+    const code = (await askForCode('promoted@example.com'))!;
+    // The role changes after the first read, before the transaction starts
+    const racing = Object.create(server.db) as typeof server.db;
+    racing.transaction = async work => {
+      await server.db.query(
+        `UPDATE users SET role = 'FINANCE_ADMIN' WHERE email = 'promoted@example.com'`,
+      );
+      return server.db.transaction(work);
+    };
+    const context = {
+      db: racing,
+      config: server.config,
+      mailer: null,
+      now: () => server.clock.now(),
+    } as unknown as AppContext;
+
+    await assert.rejects(
+      confirmPasswordReset(context, {
+        email: 'promoted@example.com',
+        code,
+        password: 'staff-password-9',
+      }),
+      { code: 'INVALID_RESET_TOKEN' },
+    );
+    const account = await server.db.get<{
+      password_hash: string | null;
+      role: string;
+    }>(
+      `SELECT password_hash, role FROM users WHERE email = 'promoted@example.com'`,
+    );
+    assert.equal(account?.role, 'FINANCE_ADMIN');
+    assert.ok(account?.password_hash, 'the old hash stays');
+    assert.equal(
+      (
+        await server.db.get<{ used_at: string | null }>(
+          `SELECT t.used_at FROM password_reset_tokens t
+           JOIN users u ON u.id = t.user_id
+           WHERE u.email = 'promoted@example.com'
+           ORDER BY t.created_at DESC LIMIT 1`,
+        )
+      )?.used_at,
+      null,
+      'the code was not spent',
+    );
   });
 
   it('lets a checkout buyer set a password through the emailed code', async () => {

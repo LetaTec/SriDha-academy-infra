@@ -1329,6 +1329,66 @@ export const listQuarantinedReconciliations = (
     [limit, offset],
   );
 
+// Quarantined refund syncs due another look: the last attempt (the one that
+// quarantined it, or a later failed retry) is older than the given time.
+// Oldest first, so every quarantined payment gets its turn.
+export const listQuarantinedRefundSyncsForRetry = (
+  db: DatabaseClient,
+  params: { lastAttemptBefore: string; limit: number },
+) =>
+  db.all<{ id: string; provider_payment_id: string }>(
+    `SELECT p.id, p.provider_payment_id
+     FROM payment_reconciliation_attempts a
+     JOIN payments p ON p.id = a.payment_id
+     WHERE a.task = 'REFUND_SYNC'
+       AND a.status = 'QUARANTINED'
+       AND a.last_attempt_at < $1::timestamptz
+       AND p.status = 'PAID'
+       AND p.provider = 'RAZORPAY'
+       AND p.provider_payment_id IS NOT NULL
+     ORDER BY a.last_attempt_at ASC, p.id ASC
+     LIMIT $2`,
+    [params.lastAttemptBefore, params.limit],
+  );
+
+// The Razorpay payment of a payment whose refund sync is quarantined, or
+// null when it is not quarantined (or cannot be read from Razorpay)
+export const findQuarantinedRefundSync = async (
+  db: DatabaseClient,
+  paymentId: string,
+) => {
+  const row = await db.get<{ provider_payment_id: string }>(
+    `SELECT p.provider_payment_id
+     FROM payment_reconciliation_attempts a
+     JOIN payments p ON p.id = a.payment_id
+     WHERE a.payment_id = $1 AND a.task = 'REFUND_SYNC'
+       AND a.status = 'QUARANTINED'
+       AND p.provider = 'RAZORPAY'
+       AND p.provider_payment_id IS NOT NULL`,
+    [paymentId],
+  );
+  return row ? String(row.provider_payment_id) : null;
+};
+
+// Whether the finance audit log already says this FAILED payment has this
+// exact set of captured payments on its order (so it is reported only once)
+export const hasAmbiguousCaptureAudit = async (
+  db: DatabaseClient,
+  paymentId: string,
+  providerPaymentIds: string[],
+) =>
+  Boolean(
+    await db.get<{ found: number }>(
+      `SELECT 1 AS found FROM finance_audit_log
+       WHERE entity_id = $1
+         AND action = 'DUPLICATE_CAPTURE_ON_ORDER'
+         AND details->>'paymentStatus' = 'FAILED'
+         AND details->'providerPaymentIds' = $2::jsonb
+       LIMIT 1`,
+      [paymentId, JSON.stringify(providerPaymentIds)],
+    ),
+  );
+
 // Payments recorded FAILED that Razorpay may since have captured (a UPI
 // retry whose capture webhook never arrived): failed inside the window,
 // older than the minimum age, and not asked about within the spacing.

@@ -17,6 +17,7 @@ import {
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import {
   clearReconciliationFailures,
+  listQuarantinedRefundSyncsForRetry,
   findPaymentEventOutcome,
   getFinanceJobCursor,
   listFullyRefundedConfirmedSeats,
@@ -49,7 +50,7 @@ const DAILY_CURSOR_JOB = 'refund_discovery_daily_90d';
 const HISTORICAL_CURSOR_JOB = 'refund_discovery_historical';
 const DEFAULT_DAILY_BATCH_SIZE = 50;
 const DEFAULT_HISTORICAL_BATCH_SIZE = 20;
-const DEFAULT_RATE_LIMIT_MS = 100;
+export const DEFAULT_RATE_LIMIT_MS = 100;
 
 const isCleanId = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '' && value === value.trim();
@@ -153,9 +154,11 @@ export type RefundedCapturesResult = {
   skipped: number;
   // Confirmed seats now flagged because their payment was refunded in full
   flagged: number;
+  // Quarantined payments given another look (at most once a week each)
+  quarantineRetried: number;
 };
 
-const sleep = (ms: number) =>
+export const sleep = (ms: number) =>
   ms > 0 ? new Promise<void>(resolve => setTimeout(resolve, ms)) : undefined;
 
 // A payment whose refunds keep failing to sync stops blocking the sweeps:
@@ -173,6 +176,12 @@ export type RefundSyncOutcome =
   | 'failed'
   // Failed again and has now been given up on: no longer retried
   | 'quarantined';
+
+// A quarantined payment is looked at again, slowly: at most once a week, a
+// handful per run, through the same sync. A clean read lifts the quarantine;
+// another failure only refreshes it (no second audit row).
+export const QUARANTINE_RETRY_INTERVAL_MS = 7 * DAY_MS;
+export const QUARANTINE_RETRY_BATCH_SIZE = 20;
 
 const failRefundSync = async (
   context: Pick<AppContext, 'db' | 'now'>,
@@ -397,6 +406,7 @@ export const reconcileRefundedCaptures = async (
     historicalChecked: 0,
     skipped: 0,
     flagged: 0,
+    quarantineRetried: 0,
   };
 
   const rateLimitMs = options.rateLimitMs ?? DEFAULT_RATE_LIMIT_MS;
@@ -468,6 +478,29 @@ export const reconcileRefundedCaptures = async (
     });
     result.historicalChecked = historical.checked;
     result.skipped += historical.skipped;
+
+    // Tier 3: a slow second look at quarantined payments
+    const quarantined = await listQuarantinedRefundSyncsForRetry(context.db, {
+      lastAttemptBefore: new Date(
+        context.now().getTime() - QUARANTINE_RETRY_INTERVAL_MS,
+      ).toISOString(),
+      limit: QUARANTINE_RETRY_BATCH_SIZE,
+    });
+    for (let i = 0; i < quarantined.length; i += 1) {
+      if (i > 0) await sleep(rateLimitMs);
+      const outcome = await syncPaymentRefundsFromGateway(
+        context,
+        gateway,
+        quarantined[i].id,
+        quarantined[i].provider_payment_id,
+      );
+      result.quarantineRetried += 1;
+      if (outcome === 'synced') {
+        logger.info('payments.refund_sync_quarantine_lifted', {
+          paymentId: quarantined[i].id,
+        });
+      }
+    }
   }
 
   for (const payment of await listFullyRefundedConfirmedSeats(context.db)) {
@@ -496,7 +529,8 @@ export const reconcileRefundedCaptures = async (
       result.dailyChecked +
       result.historicalChecked +
       result.skipped +
-      result.flagged >
+      result.flagged +
+      result.quarantineRetried >
     0
   ) {
     logger.info('payments.refunded_captures_reconciled', result);

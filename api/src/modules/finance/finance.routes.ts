@@ -16,6 +16,7 @@ import type {
   RefundsListResponse,
   ResolvePaymentExceptionResponse,
   ResolveRefundExceptionResponse,
+  RetryQuarantinedReconciliationResponse,
   TaxApprovalResponse,
   TaxApprovalsResponse,
 } from '../../contracts/finance.js';
@@ -54,6 +55,8 @@ import {
   listQuarantined,
   resolvePaymentException,
   resolvePaymentExceptionSchema,
+  retryQuarantinedRefundSync,
+  retryQuarantinedSchema,
 } from './paymentExceptions.service.js';
 import {
   getRefundDetail,
@@ -295,6 +298,26 @@ export const createFinanceRouter = (context: AppContext) => {
       const page = validate(pageQuery, req.query, 'query');
       const quarantined = await listQuarantined(context.db, page);
       res.json({ quarantined } satisfies QuarantinedReconciliationsResponse);
+    },
+  );
+
+  // Read a quarantined payment's Razorpay refunds once, now (one attempt per
+  // call). A clean read lifts the quarantine
+  router.post(
+    '/reconciliation-quarantine/:paymentId/retry',
+    requirePermission(context, 'manageRefunds'),
+    async (req, res) => {
+      const input = validate(retryQuarantinedSchema, req.body);
+      const gateway =
+        context.paymentGateway ?? createPaymentGateway(context.config);
+      const result = await retryQuarantinedRefundSync(
+        context,
+        gateway,
+        req.staff!,
+        String(req.params.paymentId),
+        input,
+      );
+      res.json(result satisfies RetryQuarantinedReconciliationResponse);
     },
   );
 
