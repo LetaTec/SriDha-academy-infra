@@ -1,7 +1,10 @@
 import type { AppContext } from '../app/context.js';
 import { logger } from '../logging/logger.js';
 import type { PaymentGateway } from '../modules/payments/gateway.js';
-import { expireStalePayments } from '../modules/payments/payments.expiry.js';
+import {
+  expireStalePayments,
+  reconcileFailedPayments,
+} from '../modules/payments/payments.expiry.js';
 import { reconcileRefundedCaptures } from '../modules/payments/payments.providerRefunds.js';
 import { reconcilePendingRefunds } from '../modules/payments/payments.refunds.reconciliation.js';
 import { reconcileMissingInvoices } from '../modules/finance/invoices/invoices.service.js';
@@ -27,6 +30,9 @@ export const startFinanceJobs = (
     try {
       await expireStalePayments(context, gateway).catch(error => {
         logger.error('jobs.payment_expiry_failed', { error });
+      });
+      await reconcileFailedPayments(context, gateway).catch(error => {
+        logger.error('jobs.failed_payment_reconciliation_failed', { error });
       });
       await reconcilePendingRefunds(context, gateway).catch(error => {
         logger.error('jobs.refund_reconciliation_failed', { error });

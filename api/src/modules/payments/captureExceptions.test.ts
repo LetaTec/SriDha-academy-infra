@@ -254,7 +254,7 @@ describe('captures that cannot confirm a seat', () => {
         pinCode: '302006',
       });
     assert.equal(again.status, 409);
-    assert.equal(again.body.code, 'PAYMENT_UNDER_REVIEW');
+    assert.equal(again.body.code, 'CHECKOUT_UNAVAILABLE');
   });
 
   it('confirms a payment that arrives inside its hold, even with the batch otherwise full', async () => {

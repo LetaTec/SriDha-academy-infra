@@ -4,6 +4,7 @@ import type {
   PaymentException,
   PaymentExceptionKind,
   PaymentExceptionResolution,
+  QuarantinedReconciliation,
   ResolvePaymentExceptionRequest,
 } from '../../contracts/finance.js';
 import {
@@ -29,28 +30,57 @@ import {
   countUnmatchedRefundEvents,
   findPaymentRefundSync,
   hasSeatBlockingException,
+  listQuarantinedReconciliations,
+  summarizeRefunds,
 } from '../payments/payments.repository.js';
 import {
   findBatchIdOfEnrolment,
   findEnrolmentStatusForUpdate,
   findPaymentExceptionForUpdate,
+  findPreRegistrationStatusForUpdate,
   findPaymentExceptionRow,
   listPaymentExceptionRows,
   lockPayment,
   markPaymentExceptionResolved,
   revokeSeat,
-  sumRefunds,
 } from './paymentExceptions.repository.js';
 
 // Finance staff resolve each payment exception once, with a note, and the
-// resolution is audited. Nothing here moves money: a refund is made with
-// the existing refund workflow first, and "REFUNDED" checks that Razorpay
-// has processed it in full (the resolution can never be changed, so a
-// refund still pending, which could fail, is not enough). "SEAT_CONFIRMED"
-// is a deliberate decision to seat a student in a batch that was full when
-// the payment arrived: only for that kind, only while the seat is still
-// unconfirmed and nothing has been refunded, and it sends the student
-// (and finance) the usual confirmation.
+// resolution is audited (actor, time, reason, previous and new state, and
+// the refund state it was judged on). Nothing here moves money: a refund is
+// made with the existing refund workflow first. Decisions rest on the
+// CURRENT state of the payment's refunds (payment_refunds), never on the
+// snapshot an exception was opened with.
+//
+// Refund state, per payment: processed (Razorpay returned the money), pending
+// (PENDING or REQUIRES_REVIEW: not final, may still succeed or fail), failed
+// (never moved money; a refund.failed event is never counted as a refund).
+//
+// Resolution table (all resolve only an OPEN exception, once):
+//
+//   kind                            REFUNDED       SEAT_CONFIRMED          NO_ACTION  SEAT_REVOKED
+//   CAPTURED_FOR_CONFIRMED_SEAT     processed>=amt no                      yes        no
+//   CAPTURED_FOR_FULL_BATCH         processed>=amt seat waiting, no refund yes        no
+//                                                  (processed or pending),
+//                                                  batch open with room
+//   CAPTURED_FOR_UNAVAILABLE_BATCH  processed>=amt no                      yes        no
+//   CAPTURED_THEN_REFUNDED          processed>=amt see below               yes        no
+//   REFUNDED_AFTER_SEAT_CONFIRMED   no             no                      yes        seat CONFIRMED, processed>=amt,
+//                                                                                     no blocking exception
+//   PARTIAL_REFUND_AFTER_SEAT_      no             no                      yes (only) no
+//     CONFIRMED
+//
+// CAPTURED_THEN_REFUNDED, SEAT_CONFIRMED (the academy still holds the money):
+//   processed >= amount          -> refused (the REFUNDED path)
+//   any pending refund           -> refused, wait for Razorpay to settle it
+//   unmatched refund events      -> refused until they are imported
+//   no clean refund sync since the exception opened -> refused
+//   otherwise (every known refund FAILED, none, or only a partial one
+//   processed)                   -> allowed, then the same seat, batch and
+//                                   capacity gates as any seat confirmation
+// The frozen details written when the exception opened (providerRefundedPaise,
+// fullyRefunded) are history, not input: a refund that later failed must not
+// keep the exception unresolvable.
 
 const RESOLUTIONS = [
   'REFUNDED',
@@ -111,6 +141,27 @@ export const listPaymentExceptions = async (
     )
   ).map(toPaymentException);
 
+export const listQuarantined = async (
+  db: DatabaseClient,
+  page: { limit: number; offset: number },
+): Promise<QuarantinedReconciliation[]> =>
+  (await listQuarantinedReconciliations(db, page.limit, page.offset)).map(
+    row => ({
+      paymentId: String(row.payment_id),
+      providerPaymentId:
+        row.provider_payment_id === null
+          ? null
+          : String(row.provider_payment_id),
+      task: String(row.task) as QuarantinedReconciliation['task'],
+      attempts: Number(row.attempts),
+      lastError: row.last_error === null ? null : String(row.last_error),
+      lastAttemptAt: toIso(row.last_attempt_at)!,
+      quarantinedAt: toIso(row.quarantined_at),
+      amountPaise: Number(row.amount_paise),
+      buyerEmail: row.billing_email === null ? null : String(row.billing_email),
+    }),
+  );
+
 const invalidResolution = (message: string) =>
   new ApiError(400, ERROR_CODE.paymentExceptionResolutionInvalid, message);
 
@@ -146,15 +197,29 @@ export const resolvePaymentException = async (
     }
 
     const paymentId = String(row.payment_id);
-    const refunds = await sumRefunds(tx, paymentId);
+    const kind = String(row.kind);
+    const amountPaise = Number(row.amount_paise);
+    const refunds = await summarizeRefunds(tx, paymentId);
+    const sync = await findPaymentRefundSync(tx, paymentId);
+    let seatChange: Record<string, unknown> | null = null;
+
+    if (kind === 'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED') {
+      // A partial refund on a confirmed seat: staff acknowledge it. The seat
+      // is kept; nothing else is a valid decision
+      if (input.resolution !== 'NO_ACTION') {
+        throw invalidResolution(
+          'A partial refund on a confirmed seat can only be acknowledged with NO_ACTION; the seat is kept',
+        );
+      }
+    }
 
     if (input.resolution === 'REFUNDED') {
-      if (String(row.kind) === 'REFUNDED_AFTER_SEAT_CONFIRMED') {
+      if (kind === 'REFUNDED_AFTER_SEAT_CONFIRMED') {
         throw invalidResolution(
           'A confirmed seat refunded in full can only be resolved with SEAT_REVOKED or NO_ACTION',
         );
       }
-      if (refunds.processed < Number(row.amount_paise)) {
+      if (refunds.processed < amountPaise) {
         throw invalidResolution(
           'Refund the full payment from the refunds desk first, and resolve this once Razorpay reports the refund processed',
         );
@@ -162,18 +227,16 @@ export const resolvePaymentException = async (
     }
 
     if (input.resolution === 'SEAT_CONFIRMED') {
-      // A full batch, or (owner decision) a payment partly refunded before
-      // its capture was processed, after staff review; never a duplicate,
-      // a closed batch, an unreconciled refund, or a payment refunded in full
-      const kind = String(row.kind);
-      const amountPaise = Number(row.amount_paise);
+      // A full batch, or (owner decision) a payment whose refunds did not
+      // take the money back, after staff review; never a duplicate, a
+      // closed batch, an unreconciled refund, or a payment refunded in full
       if (
         (kind !== 'CAPTURED_FOR_FULL_BATCH' &&
           kind !== 'CAPTURED_THEN_REFUNDED') ||
         row.enrolment_id === null
       ) {
         throw invalidResolution(
-          'Only a payment for a batch that was full, or one partly refunded, can have its seat confirmed',
+          'Only a payment for a batch that was full, or one that arrived with refunds, can have its seat confirmed',
         );
       }
       // The batch is locked like any seat change, and the seat must fit:
@@ -188,22 +251,22 @@ export const resolvePaymentException = async (
           'This seat is no longer waiting for confirmation (another payment may have confirmed it); refund this payment instead',
         );
       }
-      if (kind === 'CAPTURED_FOR_FULL_BATCH' && refunds.active > 0) {
-        throw invalidResolution(
-          'This payment has a refund; a refunded payment cannot also confirm a seat',
-        );
-      }
-      if (refunds.active >= amountPaise) {
+      if (refunds.processed >= amountPaise) {
         throw invalidResolution(
           'This payment has been refunded in full; it cannot confirm a seat',
         );
       }
+      if (refunds.pending > 0) {
+        throw invalidResolution(
+          'A refund for this payment is still pending at Razorpay; wait until it is processed or failed before deciding',
+        );
+      }
+      if (kind === 'CAPTURED_FOR_FULL_BATCH' && refunds.processed > 0) {
+        throw invalidResolution(
+          'This payment has a refund; a refunded payment cannot also confirm a seat',
+        );
+      }
       if (kind === 'CAPTURED_THEN_REFUNDED') {
-        const details = (row.details ?? {}) as Record<string, unknown>;
-        const providerRefundedPaise =
-          typeof details.providerRefundedPaise === 'number'
-            ? details.providerRefundedPaise
-            : 0;
         const providerPaymentId =
           row.provider_payment_id === null
             ? null
@@ -211,32 +274,23 @@ export const resolvePaymentException = async (
         const unmatchedEvents = providerPaymentId
           ? await countUnmatchedRefundEvents(tx, providerPaymentId)
           : 0;
-        const sync = await findPaymentRefundSync(tx, paymentId);
-        const exceptionCreatedAt = toIso(row.created_at)!;
         const syncedSinceException =
           sync !== null &&
           new Date(sync.syncedAt).getTime() >=
-            new Date(exceptionCreatedAt).getTime();
-
-        if (
-          details.fullyRefunded === true ||
-          providerRefundedPaise >= amountPaise
-        ) {
-          throw invalidResolution(
-            'This payment has been refunded in full; it cannot confirm a seat',
-          );
-        }
+            new Date(toIso(row.created_at)!).getTime();
         if (unmatchedEvents > 0) {
           throw invalidResolution(
             'Unmatched refund events remain for this payment; wait for refund reconciliation before confirming a seat',
           );
         }
-        if (refunds.active === 0 || providerRefundedPaise > refunds.active) {
-          throw invalidResolution(
-            'Provider refund reconciliation is incomplete; wait until Razorpay refunds are recorded before confirming a seat',
-          );
-        }
         if (!syncedSinceException) {
+          const details = (row.details ?? {}) as Record<string, unknown>;
+          if (details.fullyRefunded === true) {
+            // History, not input: the current refunds are read first
+            throw invalidResolution(
+              'Razorpay reported this payment refunded in full when it was captured; wait until refund reconciliation confirms its current refunds before deciding',
+            );
+          }
           throw invalidResolution(
             'Provider refund reconciliation is incomplete; wait until Razorpay refunds are recorded after this exception before confirming a seat',
           );
@@ -271,6 +325,12 @@ export const resolvePaymentException = async (
         ENROLMENT_STATUS.confirmed,
         timestamp,
       );
+      seatChange = {
+        seatKind: 'ENROLMENT',
+        seatId: enrolmentId,
+        previousSeatStatus: ENROLMENT_STATUS.pendingPayment,
+        newSeatStatus: ENROLMENT_STATUS.confirmed,
+      };
       await enqueuePaymentConfirmationEmails(tx, {
         paymentId,
         webOrigin: emails.webOrigin,
@@ -282,12 +342,12 @@ export const resolvePaymentException = async (
     if (input.resolution === 'SEAT_REVOKED') {
       // Only for a confirmed seat whose payment was refunded in full: the
       // staff decision to end the student's place (it frees the seat)
-      if (String(row.kind) !== 'REFUNDED_AFTER_SEAT_CONFIRMED') {
+      if (kind !== 'REFUNDED_AFTER_SEAT_CONFIRMED') {
         throw invalidResolution(
           'Only a confirmed seat whose payment was refunded in full can be revoked',
         );
       }
-      if (refunds.processed < Number(row.amount_paise)) {
+      if (refunds.processed < amountPaise) {
         throw invalidResolution(
           'This payment is no longer refunded in full; the seat cannot be revoked here',
         );
@@ -297,21 +357,47 @@ export const resolvePaymentException = async (
           'This payment did not confirm the student seat and cannot revoke it',
         );
       }
-      if (row.enrolment_id !== null) {
-        const enrolmentId = String(row.enrolment_id);
+      const enrolmentId =
+        row.enrolment_id === null ? null : String(row.enrolment_id);
+      const preRegistrationId =
+        row.pre_registration_id === null
+          ? null
+          : String(row.pre_registration_id);
+      if (enrolmentId === null && preRegistrationId === null) {
+        throw invalidResolution('This payment has no seat to revoke');
+      }
+      // The batch, then the seat, locked like every seat change; the seat
+      // must still be confirmed under the lock, and exactly one row must
+      // change, or nothing is resolved
+      let seatStatus: string | null;
+      if (enrolmentId !== null) {
         const batchId = await findBatchIdOfEnrolment(tx, enrolmentId);
         if (batchId) await lockBatchRow(tx, batchId);
-        await findEnrolmentStatusForUpdate(tx, enrolmentId);
+        seatStatus = await findEnrolmentStatusForUpdate(tx, enrolmentId);
+      } else {
+        seatStatus = await findPreRegistrationStatusForUpdate(
+          tx,
+          preRegistrationId!,
+        );
       }
-      await revokeSeat(tx, {
-        enrolmentId:
-          row.enrolment_id === null ? null : String(row.enrolment_id),
-        preRegistrationId:
-          row.pre_registration_id === null
-            ? null
-            : String(row.pre_registration_id),
+      const seatChanged = new ApiError(
+        409,
+        ERROR_CODE.paymentExceptionSeatChanged,
+        'The seat is no longer confirmed, so it was not revoked. Refresh and review it',
+      );
+      if (seatStatus !== ENROLMENT_STATUS.confirmed) throw seatChanged;
+      const changed = await revokeSeat(tx, {
+        enrolmentId,
+        preRegistrationId: enrolmentId === null ? preRegistrationId : null,
         timestamp,
       });
+      if (!changed) throw seatChanged;
+      seatChange = {
+        seatKind: enrolmentId !== null ? 'ENROLMENT' : 'PRE_REGISTRATION',
+        seatId: enrolmentId ?? preRegistrationId,
+        previousSeatStatus: ENROLMENT_STATUS.confirmed,
+        newSeatStatus: 'CANCELLED',
+      };
     }
 
     await markPaymentExceptionResolved(tx, {
@@ -327,9 +413,19 @@ export const resolvePaymentException = async (
       entityType: 'payment_exception',
       entityId: id,
       details: {
-        paymentId: String(row.payment_id),
-        kind: String(row.kind),
+        paymentId,
+        kind,
         resolution: input.resolution,
+        reason: input.note,
+        previousStatus: 'OPEN',
+        newStatus: 'RESOLVED',
+        refunds: {
+          processedPaise: refunds.processed,
+          pendingPaise: refunds.pending,
+          failedPaise: refunds.failed,
+        },
+        refundSyncedAt: sync?.syncedAt ?? null,
+        ...(seatChange ?? {}),
       },
       at: now,
     });

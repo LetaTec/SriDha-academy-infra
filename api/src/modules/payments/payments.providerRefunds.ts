@@ -14,13 +14,19 @@ import {
   EVENT_SOURCE,
   flagRefundAfterConfirmedSeat,
 } from './payments.lifecycle.js';
+import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import {
+  clearReconciliationFailures,
   findPaymentEventOutcome,
   getFinanceJobCursor,
   listFullyRefundedConfirmedSeats,
   listOlderConfirmedPaymentsForRefundCheck,
   listPaymentsAwaitingProviderRefunds,
+  listPartiallyRefundedConfirmedSeats,
   listRecentPaidPaymentsForRefundCheck,
+  quarantineReconciliation,
+  RECONCILIATION_TASK,
+  recordReconciliationFailure,
   upsertFinanceJobCursor,
   upsertPaymentRefundSync,
 } from './payments.repository.js';
@@ -152,19 +158,90 @@ export type RefundedCapturesResult = {
 const sleep = (ms: number) =>
   ms > 0 ? new Promise<void>(resolve => setTimeout(resolve, ms)) : undefined;
 
+// A payment whose refunds keep failing to sync stops blocking the sweeps:
+// after this many consecutive failures it is quarantined (and shown to
+// staff) instead of being retried for ever. A rejected sync (the provider
+// sent malformed or foreign refund data) is deterministic, so it counts at
+// once; an unreadable one (Razorpay unreachable) must also have been failing
+// for a day, so an outage never quarantines healthy payments.
+export const REFUND_SYNC_MAX_ATTEMPTS = 5;
+const UNREADABLE_QUARANTINE_AFTER_MS = DAY_MS;
+
+export type RefundSyncOutcome =
+  | 'synced'
+  | 'rejected'
+  | 'failed'
+  // Failed again and has now been given up on: no longer retried
+  | 'quarantined';
+
+const failRefundSync = async (
+  context: Pick<AppContext, 'db' | 'now'>,
+  paymentId: string,
+  providerPaymentId: string,
+  kind: 'REJECTED' | 'UNREADABLE',
+): Promise<RefundSyncOutcome> => {
+  const now = context.now();
+  const failure = await recordReconciliationFailure(context.db, {
+    paymentId,
+    task: RECONCILIATION_TASK.refundSync,
+    error: kind,
+    at: now.toISOString(),
+  });
+  const giveUp =
+    !failure.quarantined &&
+    failure.attempts >= REFUND_SYNC_MAX_ATTEMPTS &&
+    (kind === 'REJECTED' ||
+      now.getTime() - failure.firstFailedAt.getTime() >=
+        UNREADABLE_QUARANTINE_AFTER_MS);
+  if (
+    giveUp &&
+    (await quarantineReconciliation(
+      context.db,
+      paymentId,
+      RECONCILIATION_TASK.refundSync,
+      now.toISOString(),
+    ))
+  ) {
+    logger.error('payments.refund_sync_quarantined', {
+      paymentId,
+      providerPaymentId,
+      attempts: failure.attempts,
+      error: kind,
+    });
+    await recordAudit(context.db, {
+      actor: null,
+      action: AUDIT_ACTION.reconciliationQuarantined,
+      entityType: 'payment',
+      entityId: paymentId,
+      details: {
+        task: RECONCILIATION_TASK.refundSync,
+        attempts: failure.attempts,
+        error: kind,
+        providerPaymentId,
+      },
+      at: now,
+    });
+    return 'quarantined';
+  }
+  if (failure.quarantined) return 'quarantined';
+  return kind === 'REJECTED' ? 'rejected' : 'failed';
+};
+
 export const syncPaymentRefundsFromGateway = async (
   context: Pick<AppContext, 'db' | 'now'>,
   gateway: PaymentGateway,
   paymentId: string,
   providerPaymentId: string,
-): Promise<'synced' | 'rejected' | 'failed'> => {
+): Promise<RefundSyncOutcome> => {
   let refunds: ProviderRefund[] | null;
   try {
     refunds = await gateway.fetchPaymentRefunds(providerPaymentId);
   } catch {
-    return 'failed';
+    refunds = null;
   }
-  if (refunds === null) return 'failed';
+  if (refunds === null) {
+    return failRefundSync(context, paymentId, providerPaymentId, 'UNREADABLE');
+  }
 
   const recorded = await recordProviderRefunds(
     context,
@@ -173,14 +250,22 @@ export const syncPaymentRefundsFromGateway = async (
   );
   if (recorded.rejected > 0) {
     // Malformed provider refund payload: do not mark cleanly synced so
-    // SEAT_CONFIRMED cannot rely on incomplete reconciliation
-    return 'rejected';
+    // SEAT_CONFIRMED cannot rely on incomplete reconciliation, and count
+    // it as an attempt (never "reconciled")
+    return failRefundSync(context, paymentId, providerPaymentId, 'REJECTED');
   }
+  const at = context.now().toISOString();
   await upsertPaymentRefundSync(context.db, {
     paymentId,
-    syncedAt: context.now().toISOString(),
+    syncedAt: at,
     refundsFound: refunds.length,
   });
+  await clearReconciliationFailures(
+    context.db,
+    paymentId,
+    RECONCILIATION_TASK.refundSync,
+    at,
+  );
   return 'synced';
 };
 
@@ -243,12 +328,19 @@ const runCursorTier = async (
       row.id,
       row.providerPaymentId,
     );
-    if (outcome === 'failed') {
+    if (outcome === 'failed' || outcome === 'rejected') {
       skipped += 1;
       failedOnRow = true;
       // Stop advancing cursor past the first failure so the failed payment is
-      // retried on the next run rather than skipped
+      // retried on the next run rather than skipped; each retry is counted,
+      // and after REFUND_SYNC_MAX_ATTEMPTS it is quarantined (below)
       break;
+    }
+    if (outcome === 'quarantined') {
+      // Given up on (visible to staff): the sweep moves past it
+      skipped += 1;
+      checkpoint = { paidAt: row.paidAt, id: row.id };
+      continue;
     }
     checked += 1;
     checkpoint = { paidAt: row.paidAt, id: row.id };
@@ -314,7 +406,11 @@ export const reconcileRefundedCaptures = async (
 
   if (gateway.provider === PAYMENT_PROVIDER.razorpay) {
     // Urgent tier: open CAPTURED_THEN_REFUNDED and unimported UNKNOWN_PAYMENT
-    const urgent = await listPaymentsAwaitingProviderRefunds(context.db, 50);
+    const urgent = await listPaymentsAwaitingProviderRefunds(
+      context.db,
+      50,
+      context.now(),
+    );
     for (let i = 0; i < urgent.length; i += 1) {
       if (i > 0) await sleep(rateLimitMs);
       const payment = urgent[i];
@@ -324,10 +420,12 @@ export const reconcileRefundedCaptures = async (
         payment.id,
         payment.provider_payment_id,
       );
-      if (outcome === 'failed') {
-        result.skipped += 1;
-      } else {
+      if (outcome === 'synced') {
         result.reconciled += 1;
+      } else {
+        // Failed or rejected: counted as an attempt, retried after a
+        // backoff, quarantined when it keeps failing
+        result.skipped += 1;
       }
     }
 
@@ -373,6 +471,16 @@ export const reconcileRefundedCaptures = async (
   }
 
   for (const payment of await listFullyRefundedConfirmedSeats(context.db)) {
+    const flagged = await transaction(context.db, tx =>
+      flagRefundAfterConfirmedSeat(
+        tx,
+        String(payment.id),
+        context.now().toISOString(),
+      ),
+    );
+    if (flagged) result.flagged += 1;
+  }
+  for (const payment of await listPartiallyRefundedConfirmedSeats(context.db)) {
     const flagged = await transaction(context.db, tx =>
       flagRefundAfterConfirmedSeat(
         tx,

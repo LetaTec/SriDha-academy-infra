@@ -763,7 +763,7 @@ describe('Provider refund sync, two-tier discovery, confirmed-seat flagging, and
     }
   });
 
-  it('enforces REFUNDED_AFTER_SEAT_CONFIRMED & CAPTURED_THEN_REFUNDED guards, RBAC, and frees batch seat on SEAT_REVOKED', async () => {
+  it('limits REFUNDED_AFTER_SEAT_CONFIRMED to finance staff and to SEAT_REVOKED or NO_ACTION, and frees the batch seat on SEAT_REVOKED', async () => {
     const razorpay = createScriptedRazorpay();
     const startTime = new Date('2026-10-10T09:00:00Z');
     const server = await startTestServer({
@@ -1316,7 +1316,7 @@ describe('Provider refund sync, two-tier discovery, confirmed-seat flagging, and
     assert.equal(reconciled.processed, 0);
   });
 
-  it('prevents duplicate-payment false flagging, repeated malformed sync bypass, cross-payment mutation, partial-without-sync confirmation, and urgent-tier starvation', async () => {
+  it('does not flag a duplicate payment, keeps a malformed or cross-payment sync rejected, refuses SEAT_CONFIRMED before a sync, and drops a synced payment from the urgent queue', async () => {
     const razorpay = createScriptedRazorpay();
     let now = new Date(TEST_PAID_AT.getTime());
     const { db, actor } = await setupMemoryDb(() => now);

@@ -20,6 +20,10 @@ export const AUDIT_ACTION = {
   refundExceptionResolved: 'REFUND_EXCEPTION_RESOLVED',
   // A captured payment that could not confirm its seat, resolved by staff
   paymentExceptionResolved: 'PAYMENT_EXCEPTION_RESOLVED',
+  // A second Razorpay payment captured for an order that was already paid
+  duplicateCaptureOnOrder: 'DUPLICATE_CAPTURE_ON_ORDER',
+  // Background reconciliation gave up on a payment (needs a person)
+  reconciliationQuarantined: 'RECONCILIATION_QUARANTINED',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

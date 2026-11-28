@@ -37,6 +37,10 @@ export const ERROR_CODE = {
   paymentUnderReview: 'PAYMENT_UNDER_REVIEW',
   paymentExceptionNotOpen: 'PAYMENT_EXCEPTION_NOT_OPEN',
   paymentExceptionResolutionInvalid: 'PAYMENT_EXCEPTION_RESOLUTION_INVALID',
+  // The seat changed while staff were resolving (nothing was changed)
+  paymentExceptionSeatChanged: 'PAYMENT_EXCEPTION_SEAT_CHANGED',
+  // Checkout cannot start; deliberately says nothing about why
+  checkoutUnavailable: 'CHECKOUT_UNAVAILABLE',
   paymentVerificationFailed: 'PAYMENT_VERIFICATION_FAILED',
   paymentNotRefundable: 'PAYMENT_NOT_REFUNDABLE',
   refundExceedsRemaining: 'REFUND_EXCEEDS_REMAINING',

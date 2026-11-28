@@ -27,14 +27,54 @@ export const findTopicForPreRegistration = (
 
 // Pre-registrations
 
+// The student's pre-registration for a topic. With `lock`, the row is held
+// for the rest of the transaction (checkout), so a capture confirming it
+// and a second checkout for it run one after the other and the checkout
+// always sees the committed status.
 export const findPreRegistration = (
   db: DatabaseClient,
   userId: string,
   topicId: string,
+  options: { lock?: boolean } = {},
 ) =>
   db.get<{ id: string; status: string }>(
-    'SELECT id, status FROM pre_registrations WHERE user_id = $1 AND topic_id = $2',
+    `SELECT id, status FROM pre_registrations WHERE user_id = $1 AND topic_id = $2${
+      options.lock ? ' FOR UPDATE' : ''
+    }`,
     [userId, topicId],
+  );
+
+// Reopens a pre-registration for payment, never one that is confirmed (a
+// capture may have confirmed it since it was read). Returns whether it
+// changed.
+export const reopenPreRegistrationForPayment = async (
+  tx: DatabaseClient,
+  preRegistrationId: string,
+  status: string,
+  timestamp: string,
+) => {
+  const result = await tx.query(
+    `UPDATE pre_registrations SET status = $1, updated_at = $2
+     WHERE id = $3 AND status <> 'CONFIRMED'`,
+    [status, timestamp, preRegistrationId],
+  );
+  return (result.rowCount ?? 0) > 0;
+};
+
+// Whether a payment captured for this pre-registration still waits for
+// staff (an open payment exception); the buyer must not pay again
+export const hasPreRegistrationPaymentUnderReview = async (
+  tx: DatabaseClient,
+  preRegistrationId: string,
+) =>
+  Boolean(
+    await tx.get<{ id: string }>(
+      `SELECT x.id FROM payment_exceptions x
+       JOIN payments p ON p.id = x.payment_id
+       WHERE p.pre_registration_id = $1 AND x.status = 'OPEN'
+       LIMIT 1`,
+      [preRegistrationId],
+    ),
   );
 
 export const insertPreRegistration = (
@@ -345,6 +385,36 @@ export const sumPaymentRefunds = async (
   };
 };
 
+// The current state of every refund on a payment, for decisions that must
+// not rest on a snapshot: processed (money is back with the buyer), pending
+// (Razorpay has not finished: PENDING or REQUIRES_REVIEW; it may still
+// succeed or fail), failed (never moved money), and how many are on record
+export const summarizeRefunds = async (
+  db: DatabaseClient,
+  paymentId: string,
+) => {
+  const row = await db.get<{
+    processed: string | number | null;
+    pending: string | number | null;
+    failed: string | number | null;
+    n: string | number;
+  }>(
+    `SELECT
+       COALESCE(SUM(amount_paise) FILTER (WHERE status = 'PROCESSED'), 0) AS processed,
+       COALESCE(SUM(amount_paise) FILTER (WHERE status IN ('PENDING', 'REQUIRES_REVIEW')), 0) AS pending,
+       COALESCE(SUM(amount_paise) FILTER (WHERE status = 'FAILED'), 0) AS failed,
+       COUNT(*) AS n
+     FROM payment_refunds WHERE payment_id = $1`,
+    [paymentId],
+  );
+  return {
+    processed: Number(row?.processed ?? 0),
+    pending: Number(row?.pending ?? 0),
+    failed: Number(row?.failed ?? 0),
+    count: Number(row?.n ?? 0),
+  };
+};
+
 // Refund webhooks that arrived before this payment was known by its
 // Razorpay id (stored as UNKNOWN_PAYMENT, matched by that id) and have
 // not yet been imported into payment_refunds
@@ -423,6 +493,18 @@ export const hasSeatBlockingException = async (
     ),
   );
 
+export const hasCapturedThenRefundedException = async (
+  db: DatabaseClient,
+  paymentId: string,
+): Promise<boolean> =>
+  Boolean(
+    await db.get<{ found: number }>(
+      `SELECT 1 AS found FROM payment_exceptions
+       WHERE payment_id = $1 AND kind = 'CAPTURED_THEN_REFUNDED' LIMIT 1`,
+      [paymentId],
+    ),
+  );
+
 export const listFullyRefundedConfirmedSeats = (db: DatabaseClient) =>
   db.all<{ id: string; provider_payment_id: string | null }>(
     `SELECT p.id, p.provider_payment_id FROM payments p
@@ -440,6 +522,51 @@ export const listFullyRefundedConfirmedSeats = (db: DatabaseClient) =>
      LIMIT 200`,
   );
 
+// Paid payments partly refunded (processed refunds above zero, below the
+// amount) whose seat is still confirmed and not yet flagged for staff
+export const listPartiallyRefundedConfirmedSeats = (db: DatabaseClient) =>
+  db.all<{ id: string; provider_payment_id: string | null }>(
+    `SELECT p.id, p.provider_payment_id FROM payments p
+     LEFT JOIN enrolments e ON e.id = p.enrolment_id
+     LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     WHERE p.status = 'PAID'
+       AND COALESCE(e.status, r.status) = 'CONFIRMED'
+       AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
+       AND (SELECT COALESCE(SUM(f.amount_paise), 0) FROM payment_refunds f
+            WHERE f.payment_id = p.id AND f.status = 'PROCESSED') > 0
+       AND (SELECT COALESCE(SUM(f.amount_paise), 0) FROM payment_refunds f
+            WHERE f.payment_id = p.id AND f.status = 'PROCESSED') < p.amount_paise
+       -- staff already judged a capture that came with refunds
+       AND NOT EXISTS (SELECT 1 FROM payment_exceptions x
+                       WHERE x.payment_id = p.id
+                         AND x.kind IN ('PARTIAL_REFUND_AFTER_SEAT_CONFIRMED',
+                                        'CAPTURED_THEN_REFUNDED'))
+     ORDER BY p.paid_at
+     LIMIT 200`,
+  );
+
+// A payment whose refund sync is quarantined, or still backing off after a
+// failed attempt (10 minutes, doubling per failure, at most 6 hours), is not
+// offered again yet. Uses $2 as "now" and a.* from payment_reconciliation_attempts.
+const REFUND_SYNC_NOT_BLOCKED = `NOT (
+  a.payment_id IS NOT NULL
+  AND (
+    a.status = 'QUARANTINED'
+    OR (
+      a.attempts > 0
+      AND a.last_attempt_at
+        > $2::timestamptz
+          - LEAST(600 * power(2, a.attempts - 1), 21600) * interval '1 second'
+    )
+  )
+)`;
+
+const NOT_QUARANTINED_FOR_REFUND_SYNC = `NOT EXISTS (
+  SELECT 1 FROM payment_reconciliation_attempts q
+  WHERE q.payment_id = p.id AND q.task = 'REFUND_SYNC'
+    AND q.status = 'QUARANTINED'
+)`;
+
 // Payments needing immediate provider refund import: open
 // CAPTURED_THEN_REFUNDED exceptions not yet synced since creation, or paid
 // payments with unimported UNKNOWN_PAYMENT refund webhooks (closing the
@@ -447,13 +574,18 @@ export const listFullyRefundedConfirmedSeats = (db: DatabaseClient) =>
 export const listPaymentsAwaitingProviderRefunds = (
   db: DatabaseClient,
   limit = 50,
+  now: Date = new Date(),
 ) =>
   db.all<{ id: string; provider_payment_id: string }>(
-    `SELECT DISTINCT p.id, p.provider_payment_id, p.created_at
+    `SELECT DISTINCT p.id, p.provider_payment_id, p.created_at,
+            COALESCE(a.attempts, 0) AS attempts
      FROM payments p
+     LEFT JOIN payment_reconciliation_attempts a
+       ON a.payment_id = p.id AND a.task = 'REFUND_SYNC'
      WHERE p.status = 'PAID'
        AND p.provider = 'RAZORPAY'
        AND p.provider_payment_id IS NOT NULL
+       AND ${REFUND_SYNC_NOT_BLOCKED}
        AND (
          EXISTS (
            SELECT 1 FROM payment_exceptions x
@@ -480,9 +612,9 @@ export const listPaymentsAwaitingProviderRefunds = (
              )
          )
        )
-     ORDER BY p.created_at ASC
+     ORDER BY COALESCE(a.attempts, 0) ASC, p.created_at ASC
      LIMIT $1`,
-    [limit],
+    [limit, now.toISOString()],
   );
 
 export type FinanceJobCursor = {
@@ -588,6 +720,7 @@ export const listRecentPaidPaymentsForRefundCheck = async (
          AND p.provider = 'RAZORPAY'
          AND p.provider_payment_id IS NOT NULL
          AND p.paid_at >= $1::timestamptz
+         AND ${NOT_QUARANTINED_FOR_REFUND_SYNC}
          AND NOT EXISTS (
            SELECT 1 FROM payment_exceptions x
            WHERE x.payment_id = p.id
@@ -637,6 +770,7 @@ export const listOlderConfirmedPaymentsForRefundCheck = async (
          AND p.provider = 'RAZORPAY'
          AND p.provider_payment_id IS NOT NULL
          AND p.paid_at < $1::timestamptz
+         AND ${NOT_QUARANTINED_FOR_REFUND_SYNC}
          AND COALESCE(e.status, r.status) = 'CONFIRMED'
          AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
          AND NOT EXISTS (
@@ -674,6 +808,9 @@ export const PAYMENT_EXCEPTION_KIND = {
   // A confirmed seat whose payment was then refunded in full: kept until
   // staff decide
   refundedAfterSeatConfirmed: 'REFUNDED_AFTER_SEAT_CONFIRMED',
+  // A confirmed seat whose payment was then refunded in part: kept, and
+  // shown to staff to acknowledge
+  partialRefundAfterSeatConfirmed: 'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED',
 } as const;
 
 export type PaymentExceptionKind =
@@ -699,6 +836,8 @@ export const insertPaymentException = async (
     [PAYMENT_EXCEPTION_KIND.capturedThenRefunded]: 'pex_captured_refunded_',
     [PAYMENT_EXCEPTION_KIND.refundedAfterSeatConfirmed]:
       'pex_refunded_after_seat_',
+    [PAYMENT_EXCEPTION_KIND.partialRefundAfterSeatConfirmed]:
+      'pex_partial_refund_after_seat_',
   }[exception.kind];
   const row = await tx.get<{ id: string }>(
     `INSERT INTO payment_exceptions
@@ -1077,4 +1216,149 @@ export const findPaymentConfirmationRow = (
      LEFT JOIN topics registered ON registered.id = r.topic_id
      WHERE p.id = $1`,
     [paymentId],
+  );
+
+// Bounded background reconciliation (payment_reconciliation_attempts)
+
+export const RECONCILIATION_TASK = {
+  refundSync: 'REFUND_SYNC',
+  failedCaptureCheck: 'FAILED_CAPTURE_CHECK',
+} as const;
+
+export type ReconciliationTask =
+  (typeof RECONCILIATION_TASK)[keyof typeof RECONCILIATION_TASK];
+
+// A failed attempt. Returns how many consecutive failures there now are,
+// when the first of them happened, and whether the payment is quarantined.
+export const recordReconciliationFailure = async (
+  db: DatabaseClient,
+  failure: {
+    paymentId: string;
+    task: ReconciliationTask;
+    error: string;
+    at: string;
+  },
+) => {
+  const row = await db.get<{
+    attempts: number;
+    first_failed_at: string | Date;
+    status: string;
+  }>(
+    `INSERT INTO payment_reconciliation_attempts
+       (payment_id, task, attempts, first_failed_at, last_attempt_at, last_error)
+     VALUES ($1, $2, 1, $3, $3, $4)
+     ON CONFLICT (payment_id, task) DO UPDATE SET
+       attempts = payment_reconciliation_attempts.attempts + 1,
+       first_failed_at = COALESCE(payment_reconciliation_attempts.first_failed_at, $3),
+       last_attempt_at = $3,
+       last_error = $4
+     RETURNING attempts, first_failed_at, status`,
+    [failure.paymentId, failure.task, failure.at, failure.error],
+  );
+  return {
+    attempts: Number(row?.attempts ?? 1),
+    firstFailedAt: new Date(String(row?.first_failed_at ?? failure.at)),
+    quarantined: row?.status === 'QUARANTINED',
+  };
+};
+
+export const quarantineReconciliation = async (
+  db: DatabaseClient,
+  paymentId: string,
+  task: ReconciliationTask,
+  at: string,
+) => {
+  const result = await db.query(
+    `UPDATE payment_reconciliation_attempts
+     SET status = 'QUARANTINED', quarantined_at = $3
+     WHERE payment_id = $1 AND task = $2 AND status = 'RETRYING'`,
+    [paymentId, task, at],
+  );
+  return (result.rowCount ?? 0) > 0;
+};
+
+// A clean attempt ends the failure streak (and lifts a quarantine: a read
+// that works again proves the payment is no longer stuck). Only touches a
+// row that exists; clean refund reads on healthy payments leave no trace.
+export const clearReconciliationFailures = (
+  db: DatabaseClient,
+  paymentId: string,
+  task: ReconciliationTask,
+  at: string,
+) =>
+  db.query(
+    `UPDATE payment_reconciliation_attempts
+     SET attempts = 0, first_failed_at = NULL, status = 'RETRYING',
+         quarantined_at = NULL, last_attempt_at = $3, last_error = NULL
+     WHERE payment_id = $1 AND task = $2`,
+    [paymentId, task, at],
+  );
+
+// Notes that a payment was checked (clean), so it is not checked again
+// before the spacing has passed
+export const touchReconciliationCheck = (
+  db: DatabaseClient,
+  paymentId: string,
+  task: ReconciliationTask,
+  at: string,
+) =>
+  db.query(
+    `INSERT INTO payment_reconciliation_attempts
+       (payment_id, task, attempts, last_attempt_at)
+     VALUES ($1, $2, 0, $3)
+     ON CONFLICT (payment_id, task) DO UPDATE SET
+       attempts = 0, first_failed_at = NULL, last_error = NULL,
+       last_attempt_at = $3`,
+    [paymentId, task, at],
+  );
+
+export const listQuarantinedReconciliations = (
+  db: DatabaseClient,
+  limit: number,
+  offset: number,
+) =>
+  db.all<Row>(
+    `SELECT a.payment_id, a.task, a.attempts, a.last_attempt_at, a.last_error,
+            a.quarantined_at, p.provider_payment_id, p.amount_paise,
+            p.billing_email
+     FROM payment_reconciliation_attempts a
+     JOIN payments p ON p.id = a.payment_id
+     WHERE a.status = 'QUARANTINED'
+     ORDER BY a.quarantined_at DESC, a.payment_id
+     LIMIT $1 OFFSET $2`,
+    [limit, offset],
+  );
+
+// Payments recorded FAILED that Razorpay may since have captured (a UPI
+// retry whose capture webhook never arrived): failed inside the window,
+// older than the minimum age, and not asked about within the spacing.
+// Quarantined ones are left alone; ones never asked about come first.
+export const listFailedPaymentsForCapture = (
+  db: DatabaseClient,
+  params: {
+    failedSince: string;
+    failedBefore: string;
+    notCheckedSince: string;
+    limit: number;
+  },
+) =>
+  db.all<Row>(
+    `SELECT p.id, p.provider, p.provider_order_id
+     FROM payments p
+     LEFT JOIN payment_reconciliation_attempts a
+       ON a.payment_id = p.id AND a.task = 'FAILED_CAPTURE_CHECK'
+     WHERE p.status = 'FAILED'
+       AND p.provider = 'RAZORPAY'
+       AND p.failed_at >= $1::timestamptz
+       AND p.failed_at < $2::timestamptz
+       AND (a.payment_id IS NULL
+            OR (a.status = 'RETRYING' AND a.last_attempt_at < $3::timestamptz))
+     ORDER BY a.last_attempt_at ASC NULLS FIRST, p.failed_at ASC
+     LIMIT $4`,
+    [
+      params.failedSince,
+      params.failedBefore,
+      params.notCheckedSince,
+      params.limit,
+    ],
   );

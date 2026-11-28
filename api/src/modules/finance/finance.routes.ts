@@ -7,6 +7,7 @@ import type {
   HistoricalPaymentsReportResponse,
   InvoiceResponse,
   PaymentExceptionsResponse,
+  QuarantinedReconciliationsResponse,
   ReconcileRefundsRequestBody,
   ReconcileRefundsResponse,
   RefundDetailResponse,
@@ -50,6 +51,7 @@ import {
 import {
   listPaymentExceptions,
   listPaymentExceptionsQuery,
+  listQuarantined,
   resolvePaymentException,
   resolvePaymentExceptionSchema,
 } from './paymentExceptions.service.js';
@@ -281,6 +283,18 @@ export const createFinanceRouter = (context: AppContext) => {
       const query = validate(listPaymentExceptionsQuery, req.query, 'query');
       const exceptions = await listPaymentExceptions(context.db, query);
       res.json({ exceptions } satisfies PaymentExceptionsResponse);
+    },
+  );
+
+  // Payments background reconciliation gave up on after repeated failures
+  // (refund sync, or the check for a failed payment Razorpay captured)
+  router.get(
+    '/reconciliation-quarantine',
+    requirePermission(context, 'viewPayments'),
+    async (req, res) => {
+      const page = validate(pageQuery, req.query, 'query');
+      const quarantined = await listQuarantined(context.db, page);
+      res.json({ quarantined } satisfies QuarantinedReconciliationsResponse);
     },
   );
 

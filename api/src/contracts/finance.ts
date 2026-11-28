@@ -222,7 +222,8 @@ export type PaymentExceptionKind =
   | 'CAPTURED_FOR_FULL_BATCH'
   | 'CAPTURED_FOR_UNAVAILABLE_BATCH'
   | 'CAPTURED_THEN_REFUNDED'
-  | 'REFUNDED_AFTER_SEAT_CONFIRMED';
+  | 'REFUNDED_AFTER_SEAT_CONFIRMED'
+  | 'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED';
 
 export type PaymentExceptionResolution =
   'REFUNDED' | 'SEAT_CONFIRMED' | 'NO_ACTION' | 'SEAT_REVOKED';
@@ -245,6 +246,24 @@ export type PaymentException = {
 };
 
 export type PaymentExceptionsResponse = { exceptions: PaymentException[] };
+
+// A payment that background reconciliation gave up on after repeated
+// failures (it no longer blocks the sweeps, and needs a person)
+export type QuarantinedReconciliation = {
+  paymentId: string;
+  providerPaymentId: string | null;
+  task: 'REFUND_SYNC' | 'FAILED_CAPTURE_CHECK';
+  attempts: number;
+  lastError: string | null;
+  lastAttemptAt: string;
+  quarantinedAt: string | null;
+  amountPaise: number;
+  buyerEmail: string | null;
+};
+
+export type QuarantinedReconciliationsResponse = {
+  quarantined: QuarantinedReconciliation[];
+};
 
 export type ResolvePaymentExceptionRequest = {
   resolution: PaymentExceptionResolution;

@@ -105,8 +105,21 @@ export const markPaymentExceptionResolved = (
     ],
   );
 
+// The pre-registration an exception is about, locked
+export const findPreRegistrationStatusForUpdate = async (
+  tx: DatabaseClient,
+  preRegistrationId: string,
+) => {
+  const row = await tx.get<{ status: string }>(
+    'SELECT status FROM pre_registrations WHERE id = $1 FOR UPDATE',
+    [preRegistrationId],
+  );
+  return row ? String(row.status) : null;
+};
+
 // Ends a confirmed seat or pre-registration (staff decision after a full
-// refund); only a confirmed one changes
+// refund); only a confirmed one changes. Returns whether exactly one row
+// changed: the caller treats anything else as a conflict and rolls back.
 export const revokeSeat = async (
   tx: DatabaseClient,
   seat: {
@@ -115,17 +128,18 @@ export const revokeSeat = async (
     timestamp: string;
   },
 ) => {
-  if (seat.enrolmentId) {
-    await tx.query(
-      `UPDATE enrolments SET status = 'CANCELLED', updated_at = $2
-       WHERE id = $1 AND status = 'CONFIRMED'`,
-      [seat.enrolmentId, seat.timestamp],
-    );
-  } else if (seat.preRegistrationId) {
-    await tx.query(
-      `UPDATE pre_registrations SET status = 'CANCELLED', updated_at = $2
-       WHERE id = $1 AND status = 'CONFIRMED'`,
-      [seat.preRegistrationId, seat.timestamp],
-    );
-  }
+  const result = seat.enrolmentId
+    ? await tx.query(
+        `UPDATE enrolments SET status = 'CANCELLED', updated_at = $2
+         WHERE id = $1 AND status = 'CONFIRMED'`,
+        [seat.enrolmentId, seat.timestamp],
+      )
+    : seat.preRegistrationId
+      ? await tx.query(
+          `UPDATE pre_registrations SET status = 'CANCELLED', updated_at = $2
+           WHERE id = $1 AND status = 'CONFIRMED'`,
+          [seat.preRegistrationId, seat.timestamp],
+        )
+      : null;
+  return result !== null && (result.rowCount ?? 0) === 1;
 };

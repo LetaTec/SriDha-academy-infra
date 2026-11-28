@@ -14,6 +14,7 @@ import type {
 } from '../../contracts/payments.js';
 import { transaction } from '../../db/client.js';
 import { ApiError, ERROR_CODE } from '../../http/errors.js';
+import { logger } from '../../logging/logger.js';
 import { findUserIdByEmail } from '../auth/auth.repository.js';
 import { emailSchema, mobileSchema } from '../auth/auth.schema.js';
 import { USER_ROLE } from '../auth/roles.js';
@@ -53,7 +54,8 @@ import {
   insertBuyerIfNew,
   insertPayment,
   insertPreRegistration,
-  setPreRegistrationStatus,
+  hasPreRegistrationPaymentUnderReview,
+  reopenPreRegistrationForPayment,
 } from './payments.repository.js';
 
 export const CHECKOUT_KIND = {
@@ -236,6 +238,16 @@ const toPurchaseTopic = (row: Row): Checkout['topic'] => ({
   level: row.t_level === null ? null : String(row.t_level),
 });
 
+// What checkout says when the email already holds this seat, or a payment
+// for it is being reviewed. Checkout is public (no sign-in), so the answer
+// must reveal nothing about another person's purchase: no reason, no ids.
+const checkoutUnavailable = () =>
+  new ApiError(
+    409,
+    ERROR_CODE.checkoutUnavailable,
+    'We could not start a payment for this email and selection. If you have already paid, please contact us',
+  );
+
 const requirePrice = (pricePaise: unknown) => {
   const amount = Number(pricePaise);
   if (pricePaise === null || !Number.isFinite(amount) || amount <= 0) {
@@ -275,20 +287,10 @@ const renewSeatHold = async (
     // way a new order would take the buyer's money a second time.
     const seat = await findSeatForRenewal(tx, enrolmentId);
     if (seat.status === ENROLMENT_STATUS.confirmed) {
-      throw new ApiError(
-        409,
-        ERROR_CODE.alreadyEnrolled,
-        'This email has already paid for this batch',
-        { enrolmentId },
-      );
+      throw checkoutUnavailable();
     }
     if (seat.hasPaymentUnderReview) {
-      throw new ApiError(
-        409,
-        ERROR_CODE.paymentUnderReview,
-        'We have already received a payment for this seat and our team is reviewing it. Please do not pay again; we will contact you',
-        { enrolmentId },
-      );
+      throw checkoutUnavailable();
     }
 
     const taken = await countActiveEnrolmentsForBatch(
@@ -342,12 +344,7 @@ const prepareEnrolment = async (
   const existing = await findEnrolmentForBatch(db, userId, batchId);
 
   if (existing?.status === ENROLMENT_STATUS.confirmed) {
-    throw new ApiError(
-      409,
-      ERROR_CODE.alreadyEnrolled,
-      'This email has already paid for this batch',
-      { enrolmentId: String(existing.id) },
-    );
+    throw checkoutUnavailable();
   }
 
   const enrolmentId =
@@ -397,25 +394,31 @@ const preparePreRegistration = async (
     }
 
     const amountPaise = requirePrice(topic.t_price_paise);
-    const existing = await findPreRegistration(tx, userId, topicId);
+    // Locked for the rest of the transaction: a capture confirming it and a
+    // second checkout for it run one after the other, so the checkout reads
+    // the committed status and can never reset a confirmed one
+    const existing = await findPreRegistration(tx, userId, topicId, {
+      lock: true,
+    });
 
     if (existing?.status === PRE_REGISTRATION_STATUS.confirmed) {
-      throw new ApiError(
-        409,
-        ERROR_CODE.alreadyPreRegistered,
-        'This email has already pre-registered for this topic',
-      );
+      throw checkoutUnavailable();
     }
 
     let preRegistrationId: string;
     if (existing) {
       preRegistrationId = String(existing.id);
-      await setPreRegistrationStatus(
+      // A payment captured for it and waiting for staff must not be paid again
+      if (await hasPreRegistrationPaymentUnderReview(tx, preRegistrationId)) {
+        throw checkoutUnavailable();
+      }
+      const reopened = await reopenPreRegistrationForPayment(
         tx,
         preRegistrationId,
         PRE_REGISTRATION_STATUS.pendingPayment,
         timestamp,
       );
+      if (!reopened) throw checkoutUnavailable();
     } else {
       preRegistrationId = randomUUID();
       await insertPreRegistration(tx, {
@@ -619,14 +622,27 @@ export const verifyPayment = async (
       (refundedAtRazorpay ||
         applied.outcome === EVENT_OUTCOME.capturedThenRefunded)
     ) {
-      // Best effort: if Razorpay refunds endpoint cannot be read right now,
-      // CAPTURED_THEN_REFUNDED is already open and the finance job retries.
-      await syncPaymentRefundsFromGateway(
-        context,
-        gateway,
-        input.paymentId,
-        remote.id,
-      );
+      // Best effort, and never allowed to fail the confirmation: the
+      // capture above is already committed. If Razorpay's refunds cannot be
+      // read right now, or the bookkeeping of the read fails, the open
+      // CAPTURED_THEN_REFUNDED exception (or the unimported refund events)
+      // keeps the payment in the urgent tier of the finance job, which
+      // retries with backoff. Razorpay's refund list is read in bounded pages
+      // (see gateway fetchPaymentRefunds).
+      try {
+        await syncPaymentRefundsFromGateway(
+          context,
+          gateway,
+          input.paymentId,
+          remote.id,
+        );
+      } catch (error) {
+        logger.error('payments.verify_refund_sync_failed', {
+          paymentId: input.paymentId,
+          providerPaymentId: remote.id,
+          error,
+        });
+      }
     }
 
     // The confirmation email was queued in the capture transaction; the

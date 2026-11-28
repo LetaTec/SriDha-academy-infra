@@ -828,3 +828,69 @@ describe('migrations 033 and 034: payment exceptions and refund reconciliation s
     }
   });
 });
+
+describe('migration 035: payment hardening', () => {
+  it('keeps existing exceptions when upgrading from 034, accepts the partial-refund kind and creates the attempts table', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '035_payment_hardening');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, role, created_at, updated_at)
+         VALUES ('u-mig-35', 'mig35@example.com', 'STUDENT', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO pre_registrations (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('pre-mig-35', 'u-mig-35', 'topic_accounts_gst_class_11', 'CONFIRMED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payments (
+           id, user_id, pre_registration_id, amount_paise, currency, provider, provider_order_id,
+           provider_payment_id, status, billing_name, billing_email,
+           billing_mobile, paid_at, created_at, updated_at
+         )
+         VALUES (
+           'p-mig-35', 'u-mig-35', 'pre-mig-35', 1000, 'INR', 'RAZORPAY', 'ord-mig-35',
+           'pay-mig-35', 'PAID', 'Mig User', 'mig35@example.com',
+           '+91 98765 43210', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+         VALUES ('ex-mig-35', 'p-mig-35', 'pay-mig-35', 'REFUNDED_AFTER_SEAT_CONFIRMED', 'OPEN', '{}'::jsonb, '2026-10-01T00:00:00Z')`,
+      );
+
+      await runMigrations(db);
+
+      const kept = await db.get<{ kind: string; status: string }>(
+        `SELECT kind, status FROM payment_exceptions WHERE id = 'ex-mig-35'`,
+      );
+      assert.deepEqual(kept, {
+        kind: 'REFUNDED_AFTER_SEAT_CONFIRMED',
+        status: 'OPEN',
+      });
+      await db.query(
+        `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+         VALUES ('ex-mig-35b', 'p-mig-35', 'pay-mig-35', 'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED', 'OPEN', '{}'::jsonb, '2026-10-02T00:00:00Z')`,
+      );
+      await assert.rejects(() =>
+        db.query(
+          `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+           VALUES ('ex-mig-35c', 'p-mig-35', 'pay-mig-35', 'NOT_A_KIND', 'OPEN', '{}'::jsonb, '2026-10-02T00:00:00Z')`,
+        ),
+      );
+      await db.query(
+        `INSERT INTO payment_reconciliation_attempts (payment_id, task, attempts, last_attempt_at)
+         VALUES ('p-mig-35', 'REFUND_SYNC', 1, '2026-10-02T00:00:00Z')`,
+      );
+      await assert.rejects(() =>
+        db.query(
+          `INSERT INTO payment_reconciliation_attempts (payment_id, task, status, last_attempt_at)
+           VALUES ('p-mig-35', 'FAILED_CAPTURE_CHECK', 'GONE', '2026-10-02T00:00:00Z')`,
+        ),
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});

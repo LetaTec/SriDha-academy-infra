@@ -216,7 +216,7 @@ describe('payments', () => {
       ...BILLING,
     });
     assert.equal(again.status, 409);
-    assert.equal(again.body.code, 'ALREADY_ENROLLED');
+    assert.equal(again.body.code, 'CHECKOUT_UNAVAILABLE');
   });
 
   it('pre-registers for a topic without batches at the full fee', async () => {

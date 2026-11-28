@@ -1782,4 +1782,50 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE status = 'PAID' AND provider = 'RAZORPAY' AND provider_payment_id IS NOT NULL;
     `,
   },
+  {
+    // Payment-operations hardening (additive only):
+    // - payment_exceptions.kind gains PARTIAL_REFUND_AFTER_SEAT_CONFIRMED (a
+    //   confirmed seat whose payment was refunded in part: staff acknowledge
+    //   it, the seat is never revoked automatically). A superset, so every
+    //   existing row passes; the table is small and the swap is instant.
+    // - payment_reconciliation_attempts: bounded retries for background
+    //   reconciliation. One row per (payment, task): consecutive failed
+    //   attempts, when the last attempt ran and failed, its error class, and
+    //   QUARANTINED once a payment keeps failing so it can no longer block a
+    //   sweep (staff see quarantined payments). Tasks: REFUND_SYNC (read the
+    //   payment's refunds from Razorpay) and FAILED_CAPTURE_CHECK (ask
+    //   Razorpay whether a payment recorded FAILED was captured after all).
+    //   A new table: nothing existing is rewritten; no row is needed for
+    //   payments that never failed.
+    // lock_timeout fails the deploy rather than stalling live payment writes
+    // (the foreign key takes a brief share lock on payments).
+    // To undo: DROP TABLE payment_reconciliation_attempts; and restore 033's
+    // kind list (fails while a row uses the new kind).
+    id: '035_payment_hardening',
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+      ALTER TABLE payment_exceptions DROP CONSTRAINT payment_exceptions_kind_check;
+      ALTER TABLE payment_exceptions ADD CONSTRAINT payment_exceptions_kind_check
+        CHECK (kind IN ('CAPTURED_FOR_CONFIRMED_SEAT', 'CAPTURED_FOR_FULL_BATCH',
+          'CAPTURED_FOR_UNAVAILABLE_BATCH', 'CAPTURED_THEN_REFUNDED',
+          'REFUNDED_AFTER_SEAT_CONFIRMED',
+          'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED'));
+
+      CREATE TABLE payment_reconciliation_attempts (
+        payment_id TEXT NOT NULL REFERENCES payments (id) ON DELETE RESTRICT,
+        task TEXT NOT NULL CHECK (task IN ('REFUND_SYNC', 'FAILED_CAPTURE_CHECK')),
+        status TEXT NOT NULL DEFAULT 'RETRYING'
+          CHECK (status IN ('RETRYING', 'QUARANTINED')),
+        attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+        first_failed_at TIMESTAMPTZ,
+        last_attempt_at TIMESTAMPTZ NOT NULL,
+        last_error TEXT,
+        quarantined_at TIMESTAMPTZ,
+        PRIMARY KEY (payment_id, task)
+      );
+      CREATE INDEX payment_reconciliation_quarantined_idx
+        ON payment_reconciliation_attempts (quarantined_at)
+        WHERE status = 'QUARANTINED';
+    `,
+  },
 ];

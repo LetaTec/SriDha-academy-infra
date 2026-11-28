@@ -20,6 +20,7 @@ import {
   findPaymentByProviderPaymentIdForUpdate,
   findRefundByIdForUpdate,
   findRefundsForProvider,
+  hasCapturedThenRefundedException,
   hasSeatBlockingException,
   insertPaymentEvent,
   countUnmatchedRefundEvents,
@@ -111,6 +112,11 @@ export type PaymentEvent = {
     phase: string | null;
     reasonCode: string | null;
   };
+  // Set when the provider's report of a payment change carried money fields
+  // that cannot be trusted (missing, negative, fractional, beyond a safe
+  // integer). The event is stored and answered, never applied: judged, not
+  // guessed (see payments.webhook.ts)
+  rejectedReason?: string;
   // Already reduced to the fields this system keeps (sanitizePayload)
   payload: unknown;
 };
@@ -174,9 +180,17 @@ const recordRefundException = async (
   });
 };
 
-// Owner decision: a confirmed seat whose payment has been refunded in full
-// is never revoked automatically (the student may have attended). It
-// becomes a payment exception for staff to decide; once per payment.
+// Owner decision: a confirmed seat whose payment has been refunded is never
+// revoked automatically (the student may have attended). It becomes a payment
+// exception for staff to decide, once per payment and kind:
+// - processed refunds covering the whole payment:
+//   REFUNDED_AFTER_SEAT_CONFIRMED (staff may revoke the seat or leave it);
+// - processed refunds above zero but below the amount:
+//   PARTIAL_REFUND_AFTER_SEAT_CONFIRMED (staff acknowledge; the seat stays).
+// Only processed refunds count: a pending one may still fail, and a failed one
+// never moved money. A payment that arrived with refunds (a
+// CAPTURED_THEN_REFUNDED exception) was already judged by staff when it was
+// resolved, so a partial refund on it is not flagged again.
 export const flagRefundAfterConfirmedSeat = async (
   tx: DatabaseClient,
   paymentId: string,
@@ -194,16 +208,27 @@ export const flagRefundAfterConfirmedSeat = async (
   }
   const refunds = await sumPaymentRefunds(tx, paymentId);
   const amountPaise = Number(seat.amount_paise);
-  if (refunds.processed < amountPaise) return false;
+  if (refunds.processed <= 0) return false;
+  const full = refunds.processed >= amountPaise;
+  if (!full && (await hasCapturedThenRefundedException(tx, paymentId))) {
+    return false;
+  }
   const recorded = await insertPaymentException(tx, {
     paymentId,
     providerPaymentId: seat.provider_payment_id,
-    kind: PAYMENT_EXCEPTION_KIND.refundedAfterSeatConfirmed,
+    kind: full
+      ? PAYMENT_EXCEPTION_KIND.refundedAfterSeatConfirmed
+      : PAYMENT_EXCEPTION_KIND.partialRefundAfterSeatConfirmed,
     details: { amountPaise, processedRefundsPaise: refunds.processed },
     createdAt: timestamp,
   });
   if (recorded) {
-    logger.error('payments.refund_after_seat_confirmed', { paymentId });
+    logger.error(
+      full
+        ? 'payments.refund_after_seat_confirmed'
+        : 'payments.partial_refund_after_seat_confirmed',
+      { paymentId },
+    );
   }
   return recorded;
 };
@@ -581,6 +606,40 @@ const applyTransition = async (
   const paymentId = String(payment.id);
 
   if (!ALLOWED_FROM[transition].includes(String(payment.status))) {
+    // A second, different Razorpay payment captured for an order that is
+    // already paid: the buyer was charged twice for one order. There is no
+    // payment row of ours for it (it would be invented), so the event is
+    // kept, an error is logged and the finance audit log shows it.
+    if (
+      transition === TRANSITION.capture &&
+      payment.status === PAYMENT_STATUS.paid &&
+      event.providerPaymentId &&
+      payment.provider_payment_id !== null &&
+      String(payment.provider_payment_id) !== event.providerPaymentId
+    ) {
+      logger.error('payments.duplicate_capture_same_order', {
+        paymentId,
+        providerOrderId: event.providerOrderId,
+        providerPaymentId: String(payment.provider_payment_id),
+        duplicateProviderPaymentId: event.providerPaymentId,
+        amountPaise: event.amountPaise,
+      });
+      await recordAudit(tx, {
+        actor: null,
+        action: AUDIT_ACTION.duplicateCaptureOnOrder,
+        entityType: 'payment',
+        entityId: paymentId,
+        details: {
+          providerOrderId: event.providerOrderId,
+          providerPaymentId: String(payment.provider_payment_id),
+          duplicateProviderPaymentId: event.providerPaymentId,
+          amountPaise: event.amountPaise,
+          eventId: event.eventId,
+          source: event.source,
+        },
+        at: new Date(timestamp),
+      });
+    }
     return EVENT_OUTCOME.ignoredStale;
   }
 
@@ -810,6 +869,30 @@ export const applyPaymentEvent = (
         stored: false,
         outcome: null,
         paymentId: null,
+        confirmedPaymentId: null,
+      };
+    }
+
+    if (event.rejectedReason) {
+      const unusable = event.providerOrderId
+        ? await findPaymentByOrderIdForUpdate(tx, event.providerOrderId)
+        : null;
+      logger.error('payments.event_malformed', {
+        eventType: event.eventType,
+        eventId: event.eventId,
+        reason: event.rejectedReason,
+        paymentId: unusable ? String(unusable.id) : null,
+      });
+      await setPaymentEventOutcome(
+        tx,
+        eventRowId,
+        EVENT_OUTCOME.rejectedMismatch,
+        unusable ? String(unusable.id) : null,
+      );
+      return {
+        stored: true,
+        outcome: EVENT_OUTCOME.rejectedMismatch,
+        paymentId: unusable ? String(unusable.id) : null,
         confirmedPaymentId: null,
       };
     }
