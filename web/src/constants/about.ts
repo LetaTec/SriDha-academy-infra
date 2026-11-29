@@ -44,7 +44,7 @@ export const ABOUT_PAGE_TEXT = {
     quote:
       'A student rarely fails a subject. They get stuck on one topic, and everything after it feels harder.',
     paragraphs: [
-      'Ask a student what is difficult about Accounts and the answer is almost never “Accounts”. It is GST, or the trial balance, or one chapter that never quite clicked.',
+      'Ask a student what is difficult about Accounts and the answer is almost never “Accounts”. It is rectification of errors, or the trial balance, or one chapter that never quite clicked.',
       'So we built the opposite of a full-syllabus course: one topic, one focused batch, a clear list of lessons and a way to check the result. Big subjects become a series of small victories.',
     ],
     illustration: 'codeLab' satisfies HeroSceneName,
@@ -58,7 +58,7 @@ export const ABOUT_PAGE_TEXT = {
         label: '01',
         title: 'Choose one topic',
         description:
-          'Pick the topic you need, from GST to bank reconciliation, instead of buying a whole subject',
+          'Pick the topic you need, from polynomials to bank reconciliation, instead of buying a whole subject',
       },
       {
         label: '02',

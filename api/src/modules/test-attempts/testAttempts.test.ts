@@ -13,6 +13,8 @@ import {
 } from '../../test/testServer.js';
 
 const GST_TOPIC = 'topic_accounts_gst_class_11';
+// A topic with a ₹5 test
+const TEST_TOPIC = 'topic_physics_ray_optics_class_12';
 // A roster topic: live classes, no topic test
 const CLASS_TOPIC = 'topic_accountancy_rectification_of_errors_class_11';
 const MINUTE_MS = 60 * 1000;
@@ -52,11 +54,11 @@ describe('topic test attempts', () => {
     return client;
   };
 
-  // Buys one attempt at the GST test and pays for it
+  // Buys one attempt at the Ray optics test and pays for it
   const buyAttempt = async (client: TestClient) => {
     const checkout = await client.request('POST', '/api/payments/checkout', {
       kind: 'TEST_ATTEMPT',
-      topicId: GST_TOPIC,
+      topicId: TEST_TOPIC,
       ...BILLING,
     });
     assert.equal(checkout.status, 201);
@@ -77,7 +79,7 @@ describe('topic test attempts', () => {
     (
       await client.request(
         'GET',
-        `/api/test-attempts?topicId=${encodeURIComponent(GST_TOPIC)}`,
+        `/api/test-attempts?topicId=${encodeURIComponent(TEST_TOPIC)}`,
       )
     ).body.attempts as {
       id: string;
@@ -102,9 +104,11 @@ describe('topic test attempts', () => {
     );
     const byId = new Map(topics.map(topic => [topic.id, topic]));
 
-    assert.equal(byId.get(GST_TOPIC)?.testPrice?.amountPaise, 500);
+    assert.equal(byId.get(TEST_TOPIC)?.testPrice?.amountPaise, 500);
+    // GST is retired, its test with it
+    assert.equal(byId.get(GST_TOPIC), undefined);
     assert.equal(byId.get(CLASS_TOPIC)?.testPrice, null);
-    assert.equal(topics.filter(topic => topic.testPrice !== null).length, 8);
+    assert.equal(topics.filter(topic => topic.testPrice !== null).length, 7);
   });
 
   it('needs a signed-in student to buy an attempt', async () => {
@@ -112,11 +116,21 @@ describe('topic test attempts', () => {
       .createClient()
       .request('POST', '/api/payments/checkout', {
         kind: 'TEST_ATTEMPT',
-        topicId: GST_TOPIC,
+        topicId: TEST_TOPIC,
         ...BILLING,
       });
     assert.equal(response.status, 401);
     assert.equal(response.body.code, 'UNAUTHENTICATED');
+  });
+
+  it('refuses the retired GST topic', async () => {
+    const response = await student.request('POST', '/api/payments/checkout', {
+      kind: 'TEST_ATTEMPT',
+      topicId: GST_TOPIC,
+      ...BILLING,
+    });
+    assert.equal(response.status, 404);
+    assert.equal(response.body.code, 'TOPIC_NOT_FOUND');
   });
 
   it('refuses a topic without a test', async () => {
@@ -132,7 +146,7 @@ describe('topic test attempts', () => {
   it('sells one 45-minute attempt for ₹5, listed once it is paid', async () => {
     const checkout = await student.request('POST', '/api/payments/checkout', {
       kind: 'TEST_ATTEMPT',
-      topicId: GST_TOPIC,
+      topicId: TEST_TOPIC,
       ...BILLING,
     });
     assert.equal(checkout.status, 201);
@@ -158,7 +172,7 @@ describe('topic test attempts', () => {
     // An unused attempt must be taken before another is bought
     const again = await student.request('POST', '/api/payments/checkout', {
       kind: 'TEST_ATTEMPT',
-      topicId: GST_TOPIC,
+      topicId: TEST_TOPIC,
       ...BILLING,
     });
     assert.equal(again.status, 409);

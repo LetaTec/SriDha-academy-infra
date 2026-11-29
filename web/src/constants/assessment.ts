@@ -196,7 +196,7 @@ export const TOPIC_TEST_TEXT = {
     TOPIC_TEST_TIME,
   ],
   paperLabel: 'Topic test paper',
-  // On the header's continue card, e.g. "GST · Class 11"
+  // On the header's continue card, e.g. "Ray optics · Class 12"
   sessionTitle: (topic: string, level: string | null) =>
     level ? `${topic} · ${level}` : topic,
   back: 'All topic tests',

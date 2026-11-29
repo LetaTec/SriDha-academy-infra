@@ -47,7 +47,7 @@ export const HEADER_TEXT = {
   // Topic search in the header, with each topic's batches in the results
   searchLabel: 'Find your topic',
   searchPlaceholder: 'Topic or class, e.g. Class 11',
-  searchEmpty: 'No topic matches yet. Try GST, Integrals or Class 12',
+  searchEmpty: 'No topic matches yet. Try Polynomials, Logarithms or Class 12',
   // Shown above the results when the query names a class
   searchClassResults: (classLabel: string, count: number) =>
     `${classLabel} · ${count} ${count === 1 ? 'topic' : 'topics'}`,

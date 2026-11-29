@@ -3,6 +3,7 @@ import { after, before, describe, it } from 'node:test';
 
 import type { Subject, Topic } from '../../contracts/catalogue.js';
 import { TOPIC_LIBRARY } from '../../db/topicLibrary.js';
+import { RETIRED_TOPIC_IDS } from '../../db/retiredTopics.js';
 import { startTestServer } from '../../test/testServer.js';
 
 const allTopics = (subjects: Subject[]): Topic[] =>
@@ -55,25 +56,23 @@ describe('catalogue', () => {
     );
   });
 
-  it('serves every topic in the topic library, which the website reads', () => {
+  it('serves every topic in the topic library, which the website reads, except retired ones', () => {
     const served = new Set(topics.map(topic => topic.id));
 
-    assert.equal(
-      TOPIC_LIBRARY.filter(topic => !served.has(topic.id)).length,
-      0,
+    assert.deepEqual(
+      TOPIC_LIBRARY.filter(topic => !served.has(topic.id)).map(
+        topic => topic.id,
+      ),
+      [...RETIRED_TOPIC_IDS],
     );
   });
 
   it('gives each topic its card name, icon and featured rank from the library', () => {
-    const gst = topics.find(
-      topic => topic.id === 'topic_accounts_gst_class_11',
+    // GST is retired: kept in the database, never offered
+    assert.equal(
+      topics.find(topic => topic.id === 'topic_accounts_gst_class_11'),
+      undefined,
     );
-
-    assert.equal(gst?.title, 'Learn GST for Class 11');
-    assert.equal(gst?.shortTitle, 'GST');
-    assert.equal(gst?.icon, 'topicGst');
-    // GST has no roster batches, so it is not featured
-    assert.equal(gst?.featuredRank, null);
     const businessCycles = topics.find(
       topic => topic.id === 'topic_economics_business_cycles_ca_cpt',
     );

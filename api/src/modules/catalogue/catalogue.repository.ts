@@ -10,6 +10,7 @@ import type {
   Tutor,
 } from '../../contracts/catalogue.js';
 import type { DatabaseClient, Row } from '../../db/client.js';
+import { RETIRED_TOPIC_IDS } from '../../db/retiredTopics.js';
 import { TOPIC_TEST_IDS, TOPIC_TEST_PRICE_PAISE } from '../../db/topicTests.js';
 
 export type {
@@ -196,18 +197,26 @@ export const getCatalogue = async ({
   const batchesByTopic = groupBy(batchesRows, 'topic_id', row =>
     toBatch(row, taken.get(String(row.id)) ?? 0, currentTime),
   );
-  const topicsByChapter = groupBy(topicsRows, 'chapter_id', (row): Topic => ({
-    ...toTopicSummary(row),
-    testPrice: TOPIC_TEST_IDS.has(String(row.id))
-      ? toPrice(TOPIC_TEST_PRICE_PAISE, null)
-      : null,
-    tutor:
-      row.tutor_id === null
-        ? null
-        : (tutorsById.get(String(row.tutor_id)) ?? null),
-    lessons: lessonsByTopic.get(String(row.id)) ?? [],
-    batches: batchesByTopic.get(String(row.id)) ?? [],
-  }));
+  // Retired topics are kept for old orders but never offered
+  const offeredTopics = topicsRows.filter(
+    row => !RETIRED_TOPIC_IDS.has(String(row.id)),
+  );
+  const topicsByChapter = groupBy(
+    offeredTopics,
+    'chapter_id',
+    (row): Topic => ({
+      ...toTopicSummary(row),
+      testPrice: TOPIC_TEST_IDS.has(String(row.id))
+        ? toPrice(TOPIC_TEST_PRICE_PAISE, null)
+        : null,
+      tutor:
+        row.tutor_id === null
+          ? null
+          : (tutorsById.get(String(row.tutor_id)) ?? null),
+      lessons: lessonsByTopic.get(String(row.id)) ?? [],
+      batches: batchesByTopic.get(String(row.id)) ?? [],
+    }),
+  );
   const chaptersBySubject = groupBy(
     chaptersRows,
     'subject_id',

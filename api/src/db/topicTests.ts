@@ -7,7 +7,6 @@ export const TOPIC_TEST_PRICE_PAISE = 500;
 export const TOPIC_TEST_DURATION_MINUTES = 45;
 
 export const TOPIC_TEST_IDS: ReadonlySet<string> = new Set([
-  'topic_accounts_gst_class_11',
   'topic_chemistry_bonding_class_11',
   'topic_physics_ray_optics_class_12',
   'topic_maths_integrals_class_12',
