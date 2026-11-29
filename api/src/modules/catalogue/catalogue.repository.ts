@@ -46,22 +46,37 @@ export const toPrice = (amount: unknown, taxLabel: unknown): Price | null =>
         taxLabel: toNullableString(taxLabel),
       };
 
-const toDateOnly = (date: Date) => date.toISOString().slice(0, 10);
+// Whether a batch's first class has begun, in India Standard Time.
+// Registration closes at that moment. A batch without a start time closes
+// at the start of its date; one with an unreadable date or time counts as
+// started, so it is never sold by mistake.
+const hasBatchStarted = (row: Row, now: Date) => {
+  const startDate = toNullableString(row.start_date);
+  if (startDate === null) return false;
+
+  const startTime = toNullableString(row.start_time) ?? '00:00';
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+    !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(startTime)
+  ) {
+    return true;
+  }
+
+  const time = startTime.length === 5 ? `${startTime}:00` : startTime;
+  const startsAt = Date.parse(`${startDate}T${time}+05:30`);
+  return !Number.isFinite(startsAt) || startsAt <= now.getTime();
+};
 
 // Availability is always derived on the server from the stored status, the
-// start date and the live seat count — never trusted from the client.
+// start time and the live seat count — never trusted from the client.
 export const resolveBatchAvailability = (
   row: Row,
   activeEnrolments: number,
-  today: string,
+  now: Date,
 ): BatchAvailability => {
   if (row.status === 'INACTIVE') return BATCH_AVAILABILITY.inactive;
+  if (hasBatchStarted(row, now)) return BATCH_AVAILABILITY.closed;
   if (row.status === 'UPCOMING') return BATCH_AVAILABILITY.upcoming;
-
-  const startDate = toNullableString(row.start_date);
-  if (startDate !== null && startDate < today) {
-    return BATCH_AVAILABILITY.closed;
-  }
 
   const capacity = toNullableNumber(row.capacity);
   if (capacity !== null && activeEnrolments >= capacity) {
@@ -95,7 +110,7 @@ const countActiveEnrolments = async (db: DatabaseClient, now: Date) => {
 export const toBatch = (
   row: Row,
   activeEnrolments: number,
-  today: string,
+  now: Date,
 ): Batch => {
   const capacity = toNullableNumber(row.capacity);
 
@@ -111,7 +126,7 @@ export const toBatch = (
     capacity,
     seatsRemaining:
       capacity === null ? null : Math.max(capacity - activeEnrolments, 0),
-    availability: resolveBatchAvailability(row, activeEnrolments, today),
+    availability: resolveBatchAvailability(row, activeEnrolments, now),
   };
 };
 
@@ -154,8 +169,8 @@ export const getCatalogue = async ({
   db,
   now,
 }: AppContext): Promise<Subject[]> => {
-  const today = toDateOnly(now());
-  const taken = await countActiveEnrolments(db, now());
+  const currentTime = now();
+  const taken = await countActiveEnrolments(db, currentTime);
 
   const [
     lessonsRows,
@@ -179,7 +194,7 @@ export const getCatalogue = async ({
 
   const lessonsByTopic = groupBy(lessonsRows, 'topic_id', toLesson);
   const batchesByTopic = groupBy(batchesRows, 'topic_id', row =>
-    toBatch(row, taken.get(String(row.id)) ?? 0, today),
+    toBatch(row, taken.get(String(row.id)) ?? 0, currentTime),
   );
   const topicsByChapter = groupBy(topicsRows, 'chapter_id', (row): Topic => ({
     ...toTopicSummary(row),
@@ -241,4 +256,4 @@ export const countActiveEnrolmentsForBatch = async (
   return Number(row?.taken ?? 0);
 };
 
-export { toDateOnly, type Row };
+export type { Row };

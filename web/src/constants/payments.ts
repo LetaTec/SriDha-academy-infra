@@ -217,13 +217,12 @@ export const CHECKOUT_TEXT = {
   startsLabel: 'Starts',
   timeLabel: 'Time',
   sessionsLabel: 'Sessions',
-  seatsLabel: 'Enrolment',
+  seatsLabel: 'Registration',
   firstBatchLabel: 'Batch',
   firstBatchValue: 'First batch when it opens',
   // Batch choice
   batchLegend: 'Choose your batch',
-  batchFull: 'Full',
-  noOpenBatches: 'Every batch for this topic is full right now',
+  noOpenBatches: 'No batches are currently open for registration',
   preRegisterNote:
     'Batches for this topic open soon. Pre-register now to keep a seat in the first batch',
   teachTitle: 'What we will teach',
