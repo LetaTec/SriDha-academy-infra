@@ -1812,3 +1812,48 @@ A refunded sale must be traceable and corrected by a new, numbered document that
 - **Stage 1 has no PDF, email, customer view or staff list/detail endpoint for credit notes.** Those are Stage 2.
 - **Migration 036** takes a brief share-row-exclusive lock on `payments`, `invoices` and `payment_refunds` for the foreign keys; the new tables are empty and `lock_timeout` is 10 seconds. To undo, only while `credit_notes` is empty: drop the three tables and three functions and delete the `schema_migrations` row (a credit note must never be deleted).
 - Tests: 13 calculator tests (including 300 seeded rounds of many small refunds), 26 service and database tests, 7 real-PostgreSQL tests (concurrent issuance of one refund, consecutive numbering under concurrency, cap under concurrent hand-written inserts, rollback without a numbering gap, lock order against tax-approval recording), a migration upgrade test and an application-role test (Verified in source: the test files under `api/src/modules/finance/`).
+
+---
+
+## DEC-040: Invoice and Credit-Note PDF Engine (Stage 2.0 and 2.1)
+
+- **Decision ID**: `DEC-040`
+- **Date**: `2026-11-29`
+- **Decision Title**: Render invoices and credit notes as deterministic PDFs from immutable records, store the exact bytes once, and refuse to issue while legal wording is unapproved or any text cannot be drawn faithfully
+- **Status**: Implemented, tested and independently reviewed twice; uncommitted and not pushed at the time of writing. Migration `037_document_files` is not applied to production. Real issuance is blocked by owner and CA decisions T14 to T16 and T19 (`OWNER_DECISIONS_REQUIRED.md`); `INVOICING_ENABLED` stays `false`.
+
+### 1. Context / Problem
+
+Invoices and credit notes existed only as database rows. A customer-facing document must be a fixed artefact: what a customer is given must never change when a template, font or wording changes later, and it must state exactly what the immutable records say.
+
+### 2. Decision
+
+1. **Library:** `pdfkit` 0.21 with `fontkit` (runtime dependencies; a missing runtime package once crashed start-up). `unpdf` is a dev dependency used only by tests to read PDFs back. pdf-lib was rejected (unmaintained since 2021). No new dependency was added in the correction round.
+2. **Drawing from records only.** The document model is built from the stored invoice, payment, tax snapshot, refund and credit-note rows, never from today's tax configuration. About 30 inconsistencies (totals, GST components, rates, caps, another invoice's or payment's snapshot, TEST payments, malformed numbers) refuse the document with a typed `DocumentError`; nothing is stored. Rendering writes to no financial table (tested by hashing them).
+3. **Exact bytes are the document.** Migration `037_document_files` (additive): one row per invoice or credit note, `BYTEA` content, SHA-256, size, template version; a trigger re-verifies hash, size and the `%PDF-` prefix; rows cannot be updated, deleted or truncated; the application role may only insert and read. `getOrRenderDocument` returns stored bytes unchanged and never renders twice (advisory lock, one row). Rollback is drop table, drop function, delete the migration record, only while empty.
+4. **Deterministic output.** Uncompressed streams (platform zlib differs between Node versions), PDF dates equal the document's issue time, fixed metadata. A golden-hash test per `TEMPLATE_VERSION` (`sridha-document-v2`) fails if output changes without a version bump; hashes are identical on Node 22, 24 and 26.
+5. **Fonts.** Noto Sans plus Noto Sans Devanagari, Tamil, Bengali, Gujarati, Telugu and Gurmukhi, static, regular and bold, SIL OFL 1.1, vendored in `api/assets/fonts` with licences and SHA-256 hashes (`SOURCES.txt`, re-checked by a test). Font files are resolved from the nearest `package.json`, so they are found from both `src` and `dist`.
+6. **Never print a substitute character.** Any character no font draws refuses the document with `DOCUMENT_UNSUPPORTED_CHARACTERS` (field and script named, customer text never echoed). Unsupported today: Kannada, Malayalam, Odia, Arabic/Urdu, CJK, emoji, and Telugu U+0C5C. Customer text has bidirectional controls and other invisible formatting removed (ZWJ/ZWNJ kept only inside an Indic word); amounts, numbers and identifiers are built from validated values and never pass through customer text.
+7. **Legal gate.** Every legal field the code cannot know (titles, CIN, SAC description, reverse-charge statement, authorised signatory, credit-note reason label; optional PAN, contact, terms, footer) is unresolved in the frozen `PRODUCTION_LEGAL_CONFIG`. ISSUE mode rejects unresolved, blank, invisible-only, over-long and placeholder values (normalised: `T.B.D.`, `to be confirmed`, `-`, ...). Stored output must be ISSUE-mode output. `getOrRenderDocument` takes no configuration; the storage pipeline that does (`documents.store.ts`) is imported only by the service and by tests, and source-scan tests enforce that test configuration stays in tests. SPECIMEN mode (banner and `[PENDING: ...]` markers) is for review and is never stored. Approved wording will be entered in `document.legal.ts` as a reviewed code change.
+8. **Layout.** A4, plain, brand colours, one page for ordinary documents; long text flows across pages with a continuation heading; the signature block never stands alone on a page; money is never wrapped or truncated.
+
+### 3. Alternatives Considered
+
+- **Re-rendering on demand** (rejected: a later template change would alter documents customers already hold).
+- **Replacing unsupported characters with `?`** (rejected: a permanent legal record must not state something the customer did not give; it could make two names print the same).
+- **Per-script font subsetting** (not done: no trusted subsetting tool was available; cost is about 2.8 MB of fonts in the repository).
+- **A configuration or renderer parameter on the production entry point** (rejected: it would make specimen or test wording reachable by accident).
+
+### 4. Reason
+
+A tax document is evidence. Making it immutable, verifiable against the database, deterministic and refusing rather than guessing keeps it defensible, while the unresolved legal text stays visibly unresolved instead of being invented.
+
+### 5. Consequences / Trade-offs
+
+- **No real document can be stored yet.** Blocking items: T14 (CIN), T15 (headings, SAC description, reverse-charge wording), T16 (signatory, credit-note reason), T19 (who approves the text), plus T1 to T10. Invoicing also still cannot issue for new payments (no production code marks a payment as tax-quoted).
+- **Indic text extracted from a PDF comes back in glyph order** (a vowel sign may precede its consonant when copied or searched); the drawn page is correct. Tests compare Indic words by letters.
+- **A customer in an unsupported script gets no document** until staff correct the text or a font is added (T18).
+- **Caret ranges on `pdfkit` and `fontkit`** mean a minor bump can change bytes of newly rendered documents; the golden test would fail in CI. Stored documents are unaffected.
+- **Unverified here:** rendering in Acrobat and other viewers, Playwright where noted in the acceptance report, and the Render deployment packaging beyond the local build check.
+- **Out of scope, not built:** email delivery, customer portal, admin screens, staff read endpoints (later stages, not started).
+- Tests: roughly 170 document tests (model validation, money and words, layout, golden hashes, fonts, scripts, hostile text, GST component checks against the database, signature placement, storage and concurrency), 10 real-PostgreSQL document tests, 19 recorded mutation checks.
