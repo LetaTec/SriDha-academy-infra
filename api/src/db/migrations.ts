@@ -1682,4 +1682,21 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    // The roster's new dates for Quadratic Equations (Class 10): batch 2
+    // moves from 29-30 December to 15-16 January 2027, and batch 3 from
+    // 1-2 January to 17-18 January 2027. Nobody had booked either. (GST is
+    // retired in code, db/retiredTopics.ts, so its old orders keep their
+    // topic.) To reverse, set the old dates and labels back.
+    id: '032_quadratic_equations_january_batches',
+    sql: `
+      UPDATE batches
+      SET start_date = '2027-01-15', schedule_label = '15th & 16th January'
+      WHERE id = 'batch_mathematics_quadratic_equations_class_10_b2';
+
+      UPDATE batches
+      SET start_date = '2027-01-17', schedule_label = '17th & 18th January'
+      WHERE id = 'batch_mathematics_quadratic_equations_class_10_b3';
+    `,
+  },
 ];

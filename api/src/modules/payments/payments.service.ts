@@ -12,6 +12,7 @@ import type {
   VerifyPaymentRequest,
 } from '../../contracts/payments.js';
 import { transaction } from '../../db/client.js';
+import { RETIRED_TOPIC_IDS } from '../../db/retiredTopics.js';
 import { TOPIC_TEST_IDS, TOPIC_TEST_PRICE_PAISE } from '../../db/topicTests.js';
 import { ApiError, ERROR_CODE } from '../../http/errors.js';
 import { logger } from '../../logging/logger.js';
@@ -325,7 +326,7 @@ const prepareEnrolment = async (
   const { db } = context;
   const batch = await findBatchForPurchase(db, batchId);
 
-  if (!batch) {
+  if (!batch || RETIRED_TOPIC_IDS.has(String(batch.t_id))) {
     throw new ApiError(
       404,
       ERROR_CODE.batchNotFound,
@@ -376,7 +377,7 @@ const preparePreRegistration = async (
   return transaction(context.db, async tx => {
     const topic = await findTopicForPreRegistration(tx, topicId);
 
-    if (!topic) {
+    if (!topic || RETIRED_TOPIC_IDS.has(topicId)) {
       throw new ApiError(
         404,
         ERROR_CODE.topicNotFound,
@@ -448,7 +449,7 @@ const prepareTestAttempt = async (
   return transaction(context.db, async tx => {
     const topic = await findTopicForTest(tx, topicId);
 
-    if (!topic) {
+    if (!topic || RETIRED_TOPIC_IDS.has(topicId)) {
       throw new ApiError(
         404,
         ERROR_CODE.topicNotFound,
