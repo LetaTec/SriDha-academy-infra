@@ -2044,4 +2044,85 @@ export const MIGRATIONS: readonly Migration[] = [
         ON credit_note_issuance_attempts (next_attempt_at);
     `,
   },
+  {
+    // Stored documents (Stage 2.1 of the document engine): the PDF of an
+    // issued invoice or credit note, rendered once and kept byte for byte,
+    // so the document a customer was given can always be produced again
+    // unchanged (a template change never alters it).
+    // Additive only: one new table, its own functions and triggers. No
+    // existing table is altered and no existing row is read or rewritten.
+    // - exactly one of invoice_id / credit_note_id is set, and each invoice
+    //   and each credit note has at most one stored document (unique
+    //   indexes); both foreign keys are ON DELETE RESTRICT.
+    // - an insert-time guard re-checks what the application claims:
+    //   byte_size equals the content's length, sha256 equals the hash of the
+    //   content (built-in sha256(bytea), PostgreSQL 11 and later), and the
+    //   content begins with the PDF signature "%PDF-".
+    // - immutable: no UPDATE or DELETE (prevent_financial_record_modification)
+    //   and no TRUNCATE (prevent_financial_truncate); the application role
+    //   also loses UPDATE and DELETE (APPEND_ONLY_TABLES).
+    // Lock impact: SET LOCAL lock_timeout fails the deploy instead of
+    // queueing behind live writes. The two foreign keys take a brief SHARE
+    // ROW EXCLUSIVE lock on invoices and credit_notes while they are added
+    // (nothing is scanned: the new table is empty); no existing table is
+    // rewritten and no index is built on an existing table.
+    // To undo (only while document_files is empty; the immutability trigger
+    // blocks deleting rows, and a stored document must never be deleted):
+    //   DROP TABLE document_files;
+    //   DROP FUNCTION document_file_matches_content();
+    //   DELETE FROM schema_migrations WHERE id = '037_document_files';
+    id: '037_document_files',
+    sql: `
+      SET LOCAL lock_timeout = '10s';
+
+      CREATE TABLE document_files (
+        id TEXT PRIMARY KEY,
+        invoice_id TEXT REFERENCES invoices (id) ON DELETE RESTRICT,
+        credit_note_id TEXT REFERENCES credit_notes (id) ON DELETE RESTRICT,
+        content BYTEA NOT NULL,
+        content_type TEXT NOT NULL CHECK (content_type = 'application/pdf'),
+        byte_size INTEGER NOT NULL CHECK (byte_size > 0 AND byte_size <= 10485760),
+        sha256 TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+        template_version TEXT NOT NULL CHECK (length(trim(template_version)) > 0),
+        rendered_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        CONSTRAINT document_files_exactly_one_document
+          CHECK ((invoice_id IS NULL) <> (credit_note_id IS NULL))
+      );
+
+      CREATE UNIQUE INDEX document_files_invoice_unique
+        ON document_files (invoice_id) WHERE invoice_id IS NOT NULL;
+      CREATE UNIQUE INDEX document_files_credit_note_unique
+        ON document_files (credit_note_id) WHERE credit_note_id IS NOT NULL;
+
+      CREATE FUNCTION document_file_matches_content()
+      RETURNS TRIGGER AS $$
+      BEGIN
+        IF octet_length(NEW.content) <> NEW.byte_size THEN
+          RAISE EXCEPTION 'Document file byte_size % does not match its content (% bytes)',
+            NEW.byte_size, octet_length(NEW.content);
+        END IF;
+        IF encode(sha256(NEW.content), 'hex') <> NEW.sha256 THEN
+          RAISE EXCEPTION 'Document file sha256 does not match its content';
+        END IF;
+        IF substring(NEW.content FROM 1 FOR 5) <> decode('255044462d', 'hex') THEN
+          RAISE EXCEPTION 'Document file content is not a PDF (missing %%PDF- signature)';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      CREATE TRIGGER trg_document_files_match_content
+      BEFORE INSERT ON document_files
+      FOR EACH ROW EXECUTE FUNCTION document_file_matches_content();
+
+      CREATE TRIGGER trg_document_files_immutable
+      BEFORE UPDATE OR DELETE ON document_files
+      FOR EACH ROW EXECUTE FUNCTION prevent_financial_record_modification();
+
+      CREATE TRIGGER trg_document_files_no_truncate
+      BEFORE TRUNCATE ON document_files
+      FOR EACH STATEMENT EXECUTE FUNCTION prevent_financial_truncate();
+    `,
+  },
 ];

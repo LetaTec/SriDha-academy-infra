@@ -4,6 +4,11 @@ import { describe, it } from 'node:test';
 
 import { seedCatalogue } from './catalogueSeed.js';
 import { openDatabase, runMigrations } from './client.js';
+import {
+  insertAllDocumentFixtures,
+  type InsertedFixtures,
+} from '../test/documentFixtures.js';
+import { insertDocumentFile } from '../test/documentDb.js';
 import { MIGRATIONS } from './migrations.js';
 import { TOPIC_LIBRARY } from './topicLibrary.js';
 
@@ -1031,6 +1036,74 @@ describe('migration 036: credit notes', () => {
       await db.query(
         `INSERT INTO credit_note_issuance_attempts (refund_id, attempts, last_error, last_attempt_at, next_attempt_at)
          VALUES ('rf-mig-36', 1, 'x', '2026-10-03T00:00:00Z', '2026-10-03T01:00:00Z')`,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('migration 037: document files', () => {
+  const TABLES = [
+    'users',
+    'payments',
+    'payment_refunds',
+    'payment_tax_snapshots',
+    'invoices',
+    'invoice_sequences',
+    'credit_notes',
+    'credit_note_sequences',
+  ];
+  const digest = async (db: Awaited<ReturnType<typeof openDatabase>>) => {
+    const out: Record<string, string> = {};
+    for (const table of TABLES) {
+      const row = await db.get<{ h: string }>(
+        `SELECT md5(COALESCE(string_agg(t::text, '|' ORDER BY t::text), '')) AS h
+         FROM ${table} t`,
+      );
+      out[table] = String(row?.h);
+    }
+    return out;
+  };
+
+  it('upgrades a populated 036 database: every financial row untouched, document_files empty and guarded', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '037_document_files');
+      await seedCatalogue(db);
+      const fx: InsertedFixtures = await insertAllDocumentFixtures(db);
+      const before = await digest(db);
+      assert.ok(Object.values(before).every(Boolean));
+      assert.equal(
+        (
+          await db.get<{ n: string | number }>(
+            `SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = 'document_files'`,
+          )
+        )?.n.toString(),
+        '0',
+      );
+
+      await runMigrations(db);
+
+      assert.deepEqual(await digest(db), before);
+      assert.equal(
+        Number(
+          (
+            await db.get<{ n: number | string }>(
+              'SELECT COUNT(*) AS n FROM document_files',
+            )
+          )?.n,
+        ),
+        0,
+      );
+      await insertDocumentFile(db, {
+        id: 'doc-mig-37',
+        invoiceId: fx.invoices.intra.invoiceId,
+      });
+      await assert.rejects(db.query('DELETE FROM document_files'), /immutable/);
+      await assert.rejects(
+        insertDocumentFile(db, { invoiceId: fx.invoices.intra.invoiceId }),
+        /duplicate key/,
       );
     } finally {
       await db.close();

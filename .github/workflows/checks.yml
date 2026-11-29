@@ -17,15 +17,22 @@ permissions:
   contents: read
 
 jobs:
+  # Node 22 is the oldest supported version (`engines`), 24 is what .nvmrc
+  # pins. The document tests include byte-level golden hashes of the PDFs,
+  # which must come out identical on both.
   checks:
-    name: Lint, typecheck, unit tests and build
+    name: Lint, typecheck, unit tests and build (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm run lint

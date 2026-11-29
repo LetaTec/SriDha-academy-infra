@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, beforeEach } from 'node:test';
 
 import { ApiError } from '../../http/errors.js';
 import { setErrorSink } from '../../logging/logger.js';
@@ -187,7 +187,15 @@ describe('Razorpay gateway refunds', () => {
 });
 
 describe('Razorpay deadlines', () => {
+  // AbortSignal.timeout() timers do not keep Node alive (by design). In
+  // production the HTTP server does; here nothing else would, and Node 22's
+  // test runner then cancels a test whose only pending work is such a timer.
+  let keepAlive: NodeJS.Timeout;
+  beforeEach(() => {
+    keepAlive = setInterval(() => undefined, 50);
+  });
   afterEach(() => {
+    clearInterval(keepAlive);
     globalThis.fetch = realFetch;
     setErrorSink(null);
   });

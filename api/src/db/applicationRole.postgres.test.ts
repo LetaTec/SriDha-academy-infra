@@ -376,7 +376,19 @@ describe(
         /immutable/,
       );
       await refused(ownerDb, 'DELETE FROM credit_notes', /immutable/);
-      await refused(ownerDb, 'TRUNCATE credit_notes', /cannot be truncated/);
+      // document_files (037) references credit_notes, so PostgreSQL refuses
+      // a lone TRUNCATE on it before the trigger runs; truncating both
+      // together skips that check and reaches the trigger
+      await refused(
+        ownerDb,
+        'TRUNCATE credit_notes',
+        /cannot be truncated|referenced in a foreign key/,
+      );
+      await refused(
+        ownerDb,
+        'TRUNCATE credit_notes, document_files',
+        /cannot be truncated/,
+      );
       assert.deepEqual((await inspectApplicationRole(db)).problems, []);
     });
 

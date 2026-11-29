@@ -1,0 +1,83 @@
+Fonts used to render invoice and credit-note PDFs (api/src/modules/finance/documents).
+Seven Noto families: Noto Sans (Latin, Greek, Cyrillic, digits, punctuation, the rupee sign) and
+six Indic scripts customers write names and addresses in (Devanagari, Tamil, Bengali, Gujarati,
+Telugu, Gurmukhi). A character none of them draws makes the document fail with a typed error;
+it is never replaced with "?".
+
+Family:   Noto Sans, static instances (not variable), version 2.015
+Weights:  Regular (400), Bold (700)
+Licence:  SIL Open Font License 1.1 (OFL.txt, copied unmodified from the package's LICENSE_FONT).
+          Copyright 2022 The Noto Project Authors
+          (https://github.com/notofonts/latin-greek-cyrillic). No Reserved Font Name is declared.
+Origin:   npm package @expo-google-fonts/noto-sans@0.4.2 (licence "MIT AND OFL-1.1": the MIT part
+          covers the package wrapper, the fonts are OFL-1.1), fetched with `npm pack` into an empty
+          directory.
+          tarball:   https://registry.npmjs.org/@expo-google-fonts/noto-sans/-/noto-sans-0.4.2.tgz
+          tarball sha256: 98cf14a19b8e67a0e76bfd4d5df98937b9734e6dde570bd750f2259042042548
+          tarball integrity (npm): sha512-zYD8G2ijWLxqmquoQgghNh/x9p0yxWwArD0oxO1oXY1qx5vOd4t0Kbhnu/Cx8RTy08OgA8RtxuULZFaXwVPnPw==
+Files are unmodified and not subset (no trusted subsetting tool was available);
+they contain the Indian Rupee sign U+20B9 (checked with fontkit hasGlyphForCodePoint).
+Rupee: NotoSans-Regular and NotoSans-Bold both have U+20B9.
+
+sha256  file
+fe8c022f48d8dd29f17b744d16f9346f4357e16f7d4f7be58b000ae7c291b614  NotoSans_400Regular.ttf  (package path 400Regular/NotoSans_400Regular.ttf)
+13a813c49624ae3ba3c5c6e72c5ebffc4b9e1e6ea32f421c04069b037c6ad431  NotoSans_700Bold.ttf     (package path 700Bold/NotoSans_700Bold.ttf)
+cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a  OFL.txt                  (package path LICENSE_FONT)
+
+A test (documents/fonts.test.ts) re-checks these hashes, so a changed font file fails the tests
+until this file and TEMPLATE_VERSION are updated together.
+
+----------------------------------------------------------------------------------------------
+Indic script fonts (added with template sridha-document-v2)
+
+Families: Noto Sans Devanagari, Tamil, Bengali, Gujarati, Telugu, Gurmukhi; static instances (not
+          variable), Regular (400) and Bold (700); no hinting or subsetting applied by us.
+Licence:  SIL Open Font License 1.1, one unmodified copy per family (OFL_<Script>.txt, the
+          package's LICENSE_FONT). No Reserved Font Name is declared in any of them. The packages
+          are licensed "MIT AND OFL-1.1": the MIT part covers the npm wrapper, the fonts are OFL.
+          Each font's OS/2 fsType allows embedding (checked in fonts.test.ts), which PDF
+          embedding needs.
+Origin:   npm packages @expo-google-fonts/noto-sans-<script>, fetched with `npm pack` into an
+          empty directory (registry.npmjs.org); copyright "The Noto Project Authors"
+          (https://github.com/notofonts/<script>).
+
+          package                                      version  tarball sha256
+          @expo-google-fonts/noto-sans-devanagari      0.4.2    3686f5de394c1c9674366137d813eaf01320d9939982678fa82f80b422fe0d55
+          @expo-google-fonts/noto-sans-tamil           0.4.3    e86c62e93d3e47ec8b93f71681e1ae2010b22a9f5e8bcd496b3e46c6ba70750e
+          @expo-google-fonts/noto-sans-bengali         0.4.4    aea68a0e86d50c55739f11b3efebf859cbc63219ad1dfbf83dc7e6cfd84a4243
+          @expo-google-fonts/noto-sans-gujarati        0.4.2    8755e83efd5f0a75427bcb9adae912167c6c1fbd94d2a820c91655e0b58673af
+          @expo-google-fonts/noto-sans-telugu          0.4.2    ffff86f2371e34a7f0c5b14c9d0eef1e4dc50556afb6fd0e74aebfb29dd1436f
+          @expo-google-fonts/noto-sans-gurmukhi        0.4.1    a880021879dfa6df078c64a414c07045491269d6ed2f585487208eccb1e0d326
+
+Font versions (name table): Devanagari 2.007, Tamil 2.004, Bengali 3.011, Gujarati 2.106,
+          Telugu 2.005, Gurmukhi 2.004.
+
+Glyph coverage (checked with fontkit and a Unicode script-property sweep, repeated by
+documentText.test.ts on every run): every letter, mark and digit that Unicode assigns to the script
+within the Basic Multilingual Plane is drawn by both weights, with one exception:
+  Telugu: U+0C5C (TELUGU LETTER NAKAARA POLLU, an archaic letter) is not in the font. Text that
+          contains it is refused with DOCUMENT_UNSUPPORTED_CHARACTERS.
+Each font also draws ASCII letters and digits, the rupee sign U+20B9, the zero width joiner and
+non-joiner U+200C/U+200D, and the danda U+0964/U+0965.
+Not supported (documents containing them are refused, never printed with a substitute): Kannada,
+Malayalam, Odia, Sinhala, Urdu/Arabic, Hebrew, CJK, Thai and every other script, and emoji.
+
+sha256  file
+30f20b135b2b7b8c370ea30dd8c88f5174c1209f0373534ad4c814717f375b9e  NotoSansDevanagari_400Regular.ttf
+614d1bf087d082e88f0802a6259d96ec846351c0a6fb736294af01fadd09ebac  NotoSansDevanagari_700Bold.ttf
+f26d8b66bf6f38dd9af6326a52188fa1a8a0b9b2905c4bd7e07c865f65a85d79  NotoSansTamil_400Regular.ttf
+c4abfe6f1291568247afb568fe6a666584f9bf7c91f7e163fd628abb368af316  NotoSansTamil_700Bold.ttf
+6826d9667972f0f96e48c46f7a24e70afe97205032e6295cfb1f13fbbb8b90a3  NotoSansBengali_400Regular.ttf
+3a44a4cf2c4f79c3ead8f52dffd5b3a66f0b2483792d66bad81e1a51e888bfd6  NotoSansBengali_700Bold.ttf
+7cc0f340be8ef8b63f92181fd5576a4b19631059fd6576c6fd5fcd40f1543610  NotoSansGujarati_400Regular.ttf
+d5aee2fbe1dec84e8e54ec72dfda1d138f1401ddf18f06bbd11ea8b64f8b45b2  NotoSansGujarati_700Bold.ttf
+7fcef235380f945d4a97fdfec030952afab6907004cfa37ed664fed8d4962eac  NotoSansTelugu_400Regular.ttf
+25f2402bfa537c74c5c555452ad2a3289caf5925efeabc116ac4b90469b42a6a  NotoSansTelugu_700Bold.ttf
+2b0fbe8d4cc2a18aa08c6f21d3924423c113fb7ec6d786a77c30cf1d3153c4c7  NotoSansGurmukhi_400Regular.ttf
+49b4d13ee80c9ba8ae008948b43dc53f200f619d8bc206cacaddb6b781c49625  NotoSansGurmukhi_700Bold.ttf
+a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331  OFL_Devanagari.txt
+f8ff8ce7d0a81bf8d5e121c635ef027250c531f2fd37d5988b8dd6e45f19d7f1  OFL_Tamil.txt
+754f0e221aa7d5a915489f3bf1f20fe53ddc35ab2834a4d91656d78f9622de70  OFL_Bengali.txt
+c0b88977aa18b5e4fd05d646d560da89fde61b6581fa4507cb00dd90bd1bf7d4  OFL_Gujarati.txt
+481c72a8f1b4f645a7e6b10326be41b2da2c15cb470ff48a07fab773eed00102  OFL_Telugu.txt
+3f7451b7e2c8381be0c5712f7b0dd5c2d75fe787ae16a99f18b7fa45627a0fde  OFL_Gurmukhi.txt

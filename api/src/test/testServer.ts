@@ -29,6 +29,18 @@ export type TestClient = {
     setCookie: string | null;
     headers: Record<string, string>;
   }>;
+  // The raw response body, for binary responses (a PDF) that request()
+  // would decode as text
+  requestBuffer: (
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) => Promise<{
+    status: number;
+    headers: Record<string, string>;
+    body: Buffer;
+  }>;
   clearCookies: () => void;
 };
 
@@ -168,6 +180,25 @@ export const startTestServer = async ({
           body: parsedBody,
           setCookie,
           headers: Object.fromEntries(response.headers.entries()),
+        };
+      },
+      requestBuffer: async (method, path, body, headers = {}) => {
+        const response = await fetch(`${baseUrl}${path}`, {
+          method,
+          headers: {
+            Connection: 'close',
+            ...(body === undefined
+              ? {}
+              : { 'Content-Type': 'application/json' }),
+            ...(cookie ? { Cookie: cookie } : {}),
+            ...headers,
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        return {
+          status: response.status,
+          headers: Object.fromEntries(response.headers.entries()),
+          body: Buffer.from(await response.arrayBuffer()),
         };
       },
       clearCookies: () => {

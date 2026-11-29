@@ -627,8 +627,14 @@ describe('Credit notes are guarded by the database itself', () => {
       server.db.query('DELETE FROM credit_notes'),
       /immutable/,
     );
+    // document_files (037) references credit_notes, so PostgreSQL refuses a
+    // lone TRUNCATE before the trigger runs; both together reach the trigger
     await assert.rejects(
       server.db.query('TRUNCATE credit_notes'),
+      /cannot be truncated|referenced in a foreign key/,
+    );
+    await assert.rejects(
+      server.db.query('TRUNCATE credit_notes, document_files'),
       /cannot be truncated/,
     );
     await assert.rejects(

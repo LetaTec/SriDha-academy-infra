@@ -12,6 +12,7 @@ import type { DatabaseClient } from './client.js';
 // refuse changes; this removes the privilege as well)
 export const APPEND_ONLY_TABLES = [
   'credit_notes',
+  'document_files',
   'finance_audit_log',
   'invoices',
   'payment_tax_snapshots',
