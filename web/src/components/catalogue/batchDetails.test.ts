@@ -6,18 +6,25 @@ import { fullBatch, openBatch } from '@/test/catalogueFixture';
 import { formatBatchCapacity, formatBatchEnrolment } from './batchDetails';
 
 describe('formatBatchEnrolment', () => {
-  it('says when enrolment closes, not how many seats are free', () => {
+  it('says when registration closes (the start), not how many seats are free', () => {
     expect(formatBatchEnrolment({ ...openBatch, seatsRemaining: 86 })).toBe(
-      'Enrolment closes on 1 Nov',
+      'Registration closes on 1 Nov, 10:00 am IST',
     );
+    expect(
+      formatBatchEnrolment({
+        ...openBatch,
+        startTime: null,
+        seatsRemaining: 86,
+      }),
+    ).toBe('Registration closes on 1 Nov');
   });
 
-  it('shows the seats left once only a few remain', () => {
-    expect(formatBatchEnrolment({ ...openBatch, seatsRemaining: 12 })).toBe(
-      'Only 12 seats left',
+  it('says "Almost full" once 50 seats or fewer remain, never the number', () => {
+    expect(formatBatchEnrolment({ ...openBatch, seatsRemaining: 50 })).toBe(
+      'Almost full',
     );
     expect(formatBatchEnrolment({ ...openBatch, seatsRemaining: 1 })).toBe(
-      'Only 1 seat left',
+      'Almost full',
     );
   });
 

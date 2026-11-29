@@ -26,7 +26,6 @@ import {
   countActiveEnrolmentsForBatch,
   getBatchRow,
   resolveBatchAvailability,
-  toDateOnly,
   type Row,
 } from '../catalogue/catalogue.repository.js';
 import {
@@ -292,11 +291,7 @@ const renewSeatHold = async (
       now,
       enrolmentId,
     );
-    const availability = resolveBatchAvailability(
-      batch,
-      taken,
-      toDateOnly(now),
-    );
+    const availability = resolveBatchAvailability(batch, taken, now);
 
     if (availability === BATCH_AVAILABILITY.full) {
       throw new ApiError(409, ERROR_CODE.batchFull, 'This batch is full', {

@@ -5,12 +5,12 @@ import { KeyValueList } from '@components/ui/KeyValueList/KeyValueList';
 import { RuledList } from '@components/ui/RuledList/RuledList';
 import { StatusDot } from '@components/ui/StatusDot/StatusDot';
 import { Text } from '@components/ui/Text/Text';
+import { CATALOGUE_TEXT } from '@constants/catalogue';
 import {
-  BATCH_AVAILABILITY_COLOR,
-  BATCH_AVAILABILITY_LABEL,
-  CATALOGUE_TEXT,
-} from '@constants/catalogue';
-import type { BatchContext } from '@services/catalogue';
+  getBatchStatusColor,
+  getBatchStatusLabel,
+  type BatchContext,
+} from '@services/catalogue';
 
 import { formatTopicPrice, getBatchDetailItems } from '../batchDetails';
 import styles from './SelectionSummary.module.css';
@@ -39,8 +39,8 @@ export const SelectionSummary = ({ context }: SelectionSummaryProps) => {
           {batch.scheduleLabel} · {batch.name}
         </Text>
         <StatusDot
-          color={BATCH_AVAILABILITY_COLOR[batch.availability]}
-          label={BATCH_AVAILABILITY_LABEL[batch.availability]}
+          color={getBatchStatusColor(batch)}
+          label={getBatchStatusLabel(batch)}
         />
       </div>
       <KeyValueList
