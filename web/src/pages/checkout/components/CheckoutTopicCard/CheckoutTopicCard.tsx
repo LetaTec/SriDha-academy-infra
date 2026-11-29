@@ -48,10 +48,6 @@ export const CheckoutTopicCard = ({
             CATALOGUE_TEXT.sessionCount,
           ),
         },
-        {
-          label: CHECKOUT_TEXT.seatsLabel,
-          value: orToBeAnnounced(batch.seatsRemaining, String),
-        },
       ]
     : [
         {

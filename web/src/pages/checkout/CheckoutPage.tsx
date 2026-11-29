@@ -29,6 +29,9 @@ import { useApiForm } from '@hooks/useApiForm';
 import { useRefreshAfterPayment } from '@hooks/useRefreshAfterPayment';
 import { useTopicPreviews } from '@hooks/useTopicPreviews';
 import {
+  getBatchStatusColor,
+  getBatchStatusLabel,
+  isBatchAlmostFull,
   isBatchOpen,
   type Batch,
   type TopicPreview,
@@ -369,11 +372,12 @@ const CheckoutDetails = ({
                     <Text as="span" variant="small">
                       {batchLabel(item)}
                     </Text>
-                    {isOpen ? null : (
-                      <Text as="span" variant="caption" tone="muted">
-                        {CHECKOUT_TEXT.batchFull}
-                      </Text>
-                    )}
+                    {!isOpen || isBatchAlmostFull(item) ? (
+                      <StatusDot
+                        color={getBatchStatusColor(item)}
+                        label={getBatchStatusLabel(item)}
+                      />
+                    ) : null}
                   </label>
                 );
               })}

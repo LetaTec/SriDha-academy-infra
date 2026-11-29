@@ -69,8 +69,7 @@ export const JOURNEY_STAGES: readonly JourneyStage[] = [
       },
       {
         label: 'Tutor Interaction',
-        value:
-          'Strict cap of 100 students per batch ensures direct question-and-answer clearance during live teaching.',
+        value: 'Live teaching with direct question-and-answer interaction.',
       },
     ],
     actionText: 'View Open Batches',

@@ -165,7 +165,7 @@ export const PROGRAMS_TEXT = {
       title: 'Online',
       titleEnd: 'Classes',
       description:
-        'Topic-wise live classes delivered online, with up to 100 students per batch. Each batch lists the exact lessons it covers.',
+        'Topic-wise live classes delivered online. Each batch lists the exact lessons it covers.',
       action: 'Browse classes',
     },
     {

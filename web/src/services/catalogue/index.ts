@@ -3,6 +3,9 @@ export {
   findBatchContext,
   findNextBatch,
   findTopicContext,
+  getBatchStatusColor,
+  getBatchStatusLabel,
+  isBatchAlmostFull,
   isBatchOpen,
   listTopics,
 } from './mappers';

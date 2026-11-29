@@ -36,8 +36,4 @@ export const getBatchDetailItems = (batch: Batch): KeyValueItem[] => [
     label: CATALOGUE_TEXT.facultyLabel,
     value: orToBeAnnounced(batch.instructorName, name => name),
   },
-  {
-    label: CATALOGUE_TEXT.seatsLabel,
-    value: orToBeAnnounced(batch.seatsRemaining, CATALOGUE_TEXT.seatsRemaining),
-  },
 ];

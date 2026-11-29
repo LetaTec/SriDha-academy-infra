@@ -202,6 +202,45 @@ describe('catalogue and enrolments', () => {
       );
     }
   });
+
+  it('closes registration at the batch start time in India', async () => {
+    await server.db.query(
+      "UPDATE batches SET start_date = '2026-10-10', start_time = '10:00' WHERE id = $1",
+      [DECEMBER_BATCH],
+    );
+
+    try {
+      server.clock.now = () => new Date('2026-10-10T04:29:59Z');
+      const beforeStart = await otherStudent.request('GET', '/api/catalogue');
+      const beforeBatch = beforeStart.body.subjects
+        .flatMap((subject: { chapters: { topics: unknown[] }[] }) =>
+          subject.chapters.flatMap(chapter => chapter.topics),
+        )
+        .flatMap((topic: { batches: { id: string }[] }) => topic.batches)
+        .find((item: { id: string }) => item.id === DECEMBER_BATCH);
+      assert.equal(beforeBatch.availability, 'OPEN');
+
+      server.clock.now = () => new Date('2026-10-10T04:30:00Z');
+      const afterStart = await otherStudent.request('GET', '/api/catalogue');
+      const afterBatch = afterStart.body.subjects
+        .flatMap((subject: { chapters: { topics: unknown[] }[] }) =>
+          subject.chapters.flatMap(chapter => chapter.topics),
+        )
+        .flatMap((topic: { batches: { id: string }[] }) => topic.batches)
+        .find((item: { id: string }) => item.id === DECEMBER_BATCH);
+      assert.equal(afterBatch.availability, 'CLOSED');
+
+      const response = await checkout(otherStudent, DECEMBER_BATCH);
+      assert.equal(response.status, 409);
+      assert.equal(response.body.details.availability, 'CLOSED');
+    } finally {
+      server.clock.now = () => new Date('2026-10-10T09:00:00Z');
+      await server.db.query(
+        "UPDATE batches SET start_date = '2027-02-02', start_time = '10:00' WHERE id = $1",
+        [DECEMBER_BATCH],
+      );
+    }
+  });
 });
 
 describe('enquiries', () => {

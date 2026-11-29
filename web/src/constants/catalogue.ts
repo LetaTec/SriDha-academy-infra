@@ -30,10 +30,13 @@ export type { BatchAvailability };
 export const BATCH_AVAILABILITY_LABEL: Record<BatchAvailability, string> = {
   OPEN: 'Open for enrolment',
   FULL: 'Batch full',
-  CLOSED: 'Enrolment closed',
+  CLOSED: 'Registration over',
   UPCOMING: 'Opening soon',
   INACTIVE: 'Not running',
 };
+
+export const BATCH_ALMOST_FULL_SEATS = 50;
+export const BATCH_ALMOST_FULL_LABEL = 'Almost full';
 
 export const BATCH_AVAILABILITY_COLOR: Record<BatchAvailability, StatusColor> =
   {
@@ -88,7 +91,6 @@ export const CATALOGUE_TEXT = {
   sessionsLabel: 'Sessions',
   durationLabel: 'Lesson duration',
   facultyLabel: 'Faculty',
-  seatsLabel: 'Seats',
   priceLabel: 'Price',
   toBeAnnounced: 'To be announced',
   tutorEyebrow: 'Your tutor',
@@ -115,8 +117,6 @@ export const CATALOGUE_TEXT = {
   loadError: 'Topic information is unavailable right now',
   topicsLoading: 'Loading topics',
   retry: 'Try again',
-  seatsRemaining: (seats: number) =>
-    seats === 1 ? '1 seat left' : `${seats} seats left`,
   sessionCount: (count: number) =>
     count === 1 ? '1 session' : `${count} sessions`,
   durationMinutes: (minutes: number) => `${minutes} min`,

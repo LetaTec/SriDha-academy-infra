@@ -16,8 +16,7 @@ export type Lesson = {
   durationMinutes: number | null;
 };
 
-// Derived by the API from the stored status, the start date and the live
-// seat count
+// Derived by the API from the stored status, start time and live seat count
 export type BatchAvailability =
   'OPEN' | 'FULL' | 'CLOSED' | 'UPCOMING' | 'INACTIVE';
 

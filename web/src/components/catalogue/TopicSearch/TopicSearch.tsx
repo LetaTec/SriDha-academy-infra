@@ -6,15 +6,13 @@ import { Icon } from '@components/ui/Icon/Icon';
 import { Input } from '@components/ui/Input/Input';
 import { StatusDot } from '@components/ui/StatusDot/StatusDot';
 import { Text } from '@components/ui/Text/Text';
-import {
-  BATCH_AVAILABILITY_COLOR,
-  BATCH_AVAILABILITY_LABEL,
-  CATALOGUE_TEXT,
-} from '@constants/catalogue';
+import { CATALOGUE_TEXT } from '@constants/catalogue';
 import { HEADER_TEXT } from '@constants/home';
 import { TAUGHT_CLASS_NUMBERS } from '@constants/topics';
 import {
   hasBatches,
+  getBatchStatusColor,
+  getBatchStatusLabel,
   isBatchOpen,
   type Batch,
   type TopicPreview,
@@ -65,11 +63,6 @@ const batchTiming = (batch: Batch) =>
   ]
     .filter(Boolean)
     .join(' · ');
-
-const batchStatus = (batch: Batch) =>
-  isBatchOpen(batch) && batch.seatsRemaining !== null
-    ? CATALOGUE_TEXT.seatsRemaining(batch.seatsRemaining)
-    : BATCH_AVAILABILITY_LABEL[batch.availability];
 
 // Topic search: in the header, as the homepage's main search and on the
 // Topics page. Matches a class ("class 11", "12th", "XI")
@@ -230,18 +223,16 @@ export const TopicSearch = ({
                         <ButtonBase
                           key={batch.id}
                           className={cn('batch')}
+                          disabled={!isBatchOpen(batch)}
                           aria-label={HEADER_TEXT.searchBatchLabel(
                             preview.title,
                             batch.name,
                             batchTiming(batch),
                           )}
                           onClick={() => {
+                            if (!isBatchOpen(batch)) return;
                             finish();
-                            if (isBatchOpen(batch)) {
-                              onSelectBatch(topic.id, batch.id);
-                            } else {
-                              onOpenTopic(topic.id);
-                            }
+                            onSelectBatch(topic.id, batch.id);
                           }}
                           onKeyDown={closeOnEscape}
                         >
@@ -254,8 +245,8 @@ export const TopicSearch = ({
                             </Text>
                           </span>
                           <StatusDot
-                            color={BATCH_AVAILABILITY_COLOR[batch.availability]}
-                            label={batchStatus(batch)}
+                            color={getBatchStatusColor(batch)}
+                            label={getBatchStatusLabel(batch)}
                           />
                         </ButtonBase>
                       ))
