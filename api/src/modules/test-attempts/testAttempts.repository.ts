@@ -34,17 +34,21 @@ export const insertTestAttempt = (
     id: string;
     userId: string;
     topicId: string;
+    // The test's name when bought, for receipts and reports
+    topicTitle: string;
     status: string;
     timestamp: string;
   },
 ) =>
   db.query(
-    `INSERT INTO test_attempts (id, user_id, topic_id, status, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $5)`,
+    `INSERT INTO test_attempts
+       (id, user_id, topic_id, topic_title, status, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $6)`,
     [
       attempt.id,
       attempt.userId,
       attempt.topicId,
+      attempt.topicTitle,
       attempt.status,
       attempt.timestamp,
     ],

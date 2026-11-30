@@ -17,6 +17,8 @@ const GST_TOPIC = 'topic_accounts_gst_class_11';
 const TEST_TOPIC = 'topic_physics_ray_optics_class_12';
 // A roster topic: live classes, no topic test
 const CLASS_TOPIC = 'topic_accountancy_rectification_of_errors_class_11';
+// A test with no topic in the catalogue
+const STAND_ALONE_TEST = 'topic_mathematics_rational_numbers_class_8';
 const MINUTE_MS = 60 * 1000;
 
 const BILLING = {
@@ -35,7 +37,7 @@ const sign = (orderId: string, paymentId: string) =>
     .update(`${orderId}|${paymentId}`)
     .digest('hex');
 
-type Topic = { id: string; testPrice: { amountPaise: number } | null };
+type TopicTest = { id: string; title: string; price: { amountPaise: number } };
 
 describe('topic test attempts', () => {
   let server: Awaited<ReturnType<typeof startTestServer>>;
@@ -96,23 +98,77 @@ describe('topic test attempts', () => {
     await server.close();
   });
 
-  it('prices the topic tests at ₹5 and leaves class topics without one', async () => {
-    const response = await student.request('GET', '/api/catalogue');
-    const topics: Topic[] = response.body.subjects.flatMap(
-      (subject: { chapters: { topics: Topic[] }[] }) =>
-        subject.chapters.flatMap(chapter => chapter.topics),
-    );
-    const byId = new Map(topics.map(topic => [topic.id, topic]));
+  it('lists the topic tests at ₹5 each, apart from the catalogue', async () => {
+    const response = await server
+      .createClient()
+      .request('GET', '/api/topic-tests');
+    assert.equal(response.status, 200);
+    const tests: TopicTest[] = response.body.tests;
+    const ids = new Set(tests.map(test => test.id));
 
-    assert.equal(byId.get(TEST_TOPIC)?.testPrice?.amountPaise, 500);
-    // GST is retired, its test with it
-    assert.equal(byId.get(GST_TOPIC), undefined);
-    assert.equal(byId.get(CLASS_TOPIC)?.testPrice, null);
     // 7 featured tests and 16 Class 8 Mathematics chapters
-    assert.equal(
-      topics.filter(topic => topic.testPrice !== null).length,
-      7 + 16,
+    assert.equal(tests.length, 7 + 16);
+    assert.ok(tests.every(test => test.price.amountPaise === 500));
+    assert.ok(ids.has(TEST_TOPIC));
+    // GST is retired, its test with it; a class topic has no test
+    assert.ok(!ids.has(GST_TOPIC));
+    assert.ok(!ids.has(CLASS_TOPIC));
+
+    // A test needs no topic in the catalogue
+    const catalogue = await student.request('GET', '/api/catalogue');
+    const topicIds = new Set(
+      catalogue.body.subjects.flatMap(
+        (subject: { chapters: { topics: { id: string }[] }[] }) =>
+          subject.chapters.flatMap(chapter =>
+            chapter.topics.map(topic => topic.id),
+          ),
+      ),
     );
+    assert.ok(ids.has(STAND_ALONE_TEST));
+    assert.ok(!topicIds.has(STAND_ALONE_TEST));
+  });
+
+  it('sells an attempt at a test that has no catalogue topic', async () => {
+    const client = await signUp('rohan@example.com');
+    const checkout = await client.request('POST', '/api/payments/checkout', {
+      kind: 'TEST_ATTEMPT',
+      topicId: STAND_ALONE_TEST,
+      ...BILLING,
+      email: 'rohan@example.com',
+    });
+    assert.equal(checkout.status, 201);
+    assert.equal(checkout.body.checkout.amount.amountPaise, 500);
+    assert.equal(
+      checkout.body.checkout.topic.title,
+      'Learn Rational numbers for Class 8',
+    );
+
+    const { paymentId, provider } = checkout.body.checkout;
+    paymentCount += 1;
+    const providerPaymentId = `pay_test_${paymentCount}`;
+    const verified = await client.request('POST', '/api/payments/verify', {
+      paymentId,
+      providerOrderId: provider.orderId,
+      providerPaymentId,
+      signature: sign(provider.orderId, providerPaymentId),
+    });
+    assert.equal(verified.body.payment.status, 'PAID');
+
+    const attempts = await client.request(
+      'GET',
+      `/api/test-attempts?topicId=${STAND_ALONE_TEST}`,
+    );
+    assert.equal(attempts.body.attempts.length, 1);
+  });
+
+  it('refuses a test that does not exist', async () => {
+    const response = await student.request('POST', '/api/payments/checkout', {
+      kind: 'TEST_ATTEMPT',
+      topicId: 'topic_mathematics_no_such_test_class_8',
+      ...BILLING,
+    });
+    assert.equal(response.status, 409);
+    assert.equal(response.body.code, 'TEST_NOT_AVAILABLE');
   });
 
   it('needs a signed-in student to buy an attempt', async () => {

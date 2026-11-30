@@ -845,3 +845,43 @@ describe('Q&A curriculum for roster topics', () => {
     }
   });
 });
+
+describe('migration 033: topic tests stand on their own', () => {
+  it("keeps each attempt's test name and lets a test have no catalogue topic", async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '033_topic_tests_stand_alone');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, password_hash, created_at, updated_at)
+         VALUES ('tester', 'tester@example.com', NULL, NOW(), NOW())`,
+      );
+      await db.query(
+        `INSERT INTO test_attempts (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('sold', 'tester', 'topic_physics_ray_optics_class_12',
+                 'CONFIRMED', NOW(), NOW())`,
+      );
+
+      await runMigrations(db);
+
+      const sold = await db.get<{ topic_title: string }>(
+        "SELECT topic_title FROM test_attempts WHERE id = 'sold'",
+      );
+      assert.equal(sold?.topic_title, 'Learn Ray optics for Class 12');
+
+      // A test that is not a catalogue topic can now be bought
+      await db.query(
+        `INSERT INTO test_attempts
+           (id, user_id, topic_id, topic_title, status, created_at, updated_at)
+         VALUES ('new', 'tester', 'topic_mathematics_rational_numbers_class_8',
+                 'Learn Rational numbers for Class 8', 'PENDING_PAYMENT', NOW(), NOW())`,
+      );
+      const count = await db.get<{ n: number }>(
+        'SELECT COUNT(*)::int AS n FROM test_attempts',
+      );
+      assert.equal(count?.n, 2);
+    } finally {
+      await db.close();
+    }
+  });
+});

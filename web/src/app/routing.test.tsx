@@ -14,7 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '@context/AuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import { confirmAdminSignIn, getCurrentSession } from '@services/auth/api';
-import { getCatalogue } from '@services/catalogue/api';
+import { getCatalogue, getTopicTests } from '@services/catalogue/api';
 import { listTeamOrders } from '@services/admin/api';
 import {
   createCheckout,
@@ -26,10 +26,14 @@ import {
 import { readActivePaper, saveActivePaper } from '@hooks/useActivePaper';
 import { payWithRazorpay } from '@services/payments/razorpay';
 import { catalogueFixture, openBatch } from '@/test/catalogueFixture';
+import { topicTestsFixture } from '@/test/topicTestsFixture';
 
 import { routes } from './router';
 
-vi.mock('@services/catalogue/api', () => ({ getCatalogue: vi.fn() }));
+vi.mock('@services/catalogue/api', () => ({
+  getCatalogue: vi.fn(),
+  getTopicTests: vi.fn(),
+}));
 vi.mock('@services/auth/api', () => ({
   getCurrentSession: vi.fn(),
   logoutStudent: vi.fn(),
@@ -157,6 +161,7 @@ const renderApp = (initialEntry: string) => {
 describe('app routing', () => {
   beforeEach(() => {
     vi.mocked(getCatalogue).mockResolvedValue(catalogueFixture);
+    vi.mocked(getTopicTests).mockResolvedValue(topicTestsFixture);
     vi.mocked(listTeamOrders).mockResolvedValue([]);
   });
 
@@ -858,10 +863,13 @@ describe('app routing', () => {
       const ready = await screen.findByRole('region', {
         name: 'Tests ready to take',
       });
-      expect(within(ready).getAllByRole('link')).toHaveLength(3);
+      // The tests from GET /api/topic-tests
+      expect(within(ready).getAllByRole('link')).toHaveLength(2);
       const soon = screen.getByRole('region', { name: 'Tests coming soon' });
       expect(within(soon).getByText('Ecosystem')).toBeInTheDocument();
-      expect(within(soon).getByText('Test coming soon')).toBeInTheDocument();
+      expect(
+        within(soon).getAllByText('Test coming soon')[0],
+      ).toBeInTheDocument();
       expect(within(soon).queryByRole('link')).not.toBeInTheDocument();
 
       await user.click(

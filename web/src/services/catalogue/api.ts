@@ -1,3 +1,4 @@
+import type { TopicTest, TopicTestsResponse } from '@contracts/topicTests';
 import { BATCH_AVAILABILITY } from '@constants/catalogue';
 import { API_CLIENT } from '@services/http/api';
 
@@ -19,6 +20,10 @@ export const withoutInactiveBatches = (subjects: Subject[]): Subject[] =>
       })),
     })),
   }));
+
+// The topic tests, which stand apart from the classes in the catalogue
+export const getTopicTests = async (): Promise<TopicTest[]> =>
+  (await API_CLIENT.get<TopicTestsResponse>('/topic-tests')).data.tests;
 
 export const getCatalogue = async () =>
   withoutInactiveBatches(

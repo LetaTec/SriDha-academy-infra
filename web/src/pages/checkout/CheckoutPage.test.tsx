@@ -8,13 +8,17 @@ import { QUERY_KEY } from '@/app/queryClient';
 import { AuthProvider } from '@context/AuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import { getCurrentSession, signUpStudent } from '@services/auth/api';
-import { getCatalogue } from '@services/catalogue/api';
+import { getCatalogue, getTopicTests } from '@services/catalogue/api';
 import { createCheckout } from '@services/payments/api';
 import { catalogueFixture, openBatch } from '@/test/catalogueFixture';
+import { topicTestsFixture } from '@/test/topicTestsFixture';
 
 import CheckoutPage from './CheckoutPage';
 
-vi.mock('@services/catalogue/api', () => ({ getCatalogue: vi.fn() }));
+vi.mock('@services/catalogue/api', () => ({
+  getCatalogue: vi.fn(),
+  getTopicTests: vi.fn(),
+}));
 vi.mock('@services/payments/api', () => ({
   createCheckout: vi.fn(),
   verifyPayment: vi.fn(),
@@ -51,6 +55,8 @@ const signedOut = () =>
   });
 
 const GST_TOPIC_ID = 'topic_accounts_gst_class_11';
+// A topic test, from GET /api/topic-tests
+const TEST_ID = 'topic_physics_ray_optics_class_12';
 const RAJASTHAN_GSTIN = '08AAGCL9166P1ZL';
 
 const renderCheckout = (path = `/checkout?topic=${GST_TOPIC_ID}`) => {
@@ -97,6 +103,7 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
       student: null,
     }));
     vi.mocked(getCatalogue).mockResolvedValue(catalogueFixture);
+    vi.mocked(getTopicTests).mockResolvedValue(topicTestsFixture);
     vi.mocked(createCheckout).mockResolvedValue({
       paymentId: 'pay_test_123',
       status: 'CREATED',
@@ -241,7 +248,7 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
   it('sells a signed-in student one ₹5 attempt at a topic test, with no teacher or batch', async () => {
     vi.mocked(getCurrentSession).mockResolvedValue(signedInStudent);
     const user = userEvent.setup();
-    renderCheckout(`/checkout?test=${GST_TOPIC_ID}`);
+    renderCheckout(`/checkout?test=${TEST_ID}`);
 
     await screen.findByRole('heading', { name: /Review your/ });
     expect(await screen.findByText('Topic test')).toBeInTheDocument();
@@ -281,7 +288,7 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
     await waitFor(() => {
       expect(createCheckout).toHaveBeenCalledWith({
         kind: 'TEST_ATTEMPT',
-        topicId: GST_TOPIC_ID,
+        topicId: TEST_ID,
         customerType: 'INDIVIDUAL',
         fullName: 'Meera Iyer',
         email: 'meera@example.com',
@@ -294,7 +301,7 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
   });
 
   it('lets a visitor create their account while buying a topic test', async () => {
-    renderCheckout(`/checkout?test=${GST_TOPIC_ID}`);
+    renderCheckout(`/checkout?test=${TEST_ID}`);
 
     expect(
       await screen.findByLabelText(/Create a password/i),

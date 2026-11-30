@@ -27,7 +27,7 @@ import { clearActivePaper, useActivePaper } from '@hooks/useActivePaper';
 import { toTestCheckoutPath } from '@hooks/useCheckout';
 import { loadTopicPapers, useTopicPaper } from '@hooks/useQuestionBanks';
 import { useTestAttempts } from '@hooks/useTestAttempts';
-import { useTopicPreviews } from '@hooks/useTopicPreviews';
+import { useTopicTests } from '@hooks/useTopicTests';
 import type { TopicPreview } from '@services/catalogue';
 import {
   finishTestAttempt,
@@ -113,9 +113,7 @@ const TopicTest = ({
   const [isStarting, setIsStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
-  const price = preview.topic.testPrice
-    ? formatPrice(preview.topic.testPrice)
-    : null;
+  const price = preview.testPrice ? formatPrice(preview.testPrice) : null;
 
   // Fetch the questions while the student reads the rules
   useEffect(() => {
@@ -298,19 +296,12 @@ const TopicTest = ({
   );
 };
 
-// One topic's test, at /topic-tests/:topicId. The topic's name and class
-// come from the catalogue; its questions from the topic test bank.
+// One topic's test, at /topic-tests/:topicId. The test's name and class
+// come from the list of topic tests; its questions from the topic test bank.
 const TopicTestPage = () => {
   const { topicId = '' } = useParams();
-  // Every topic, including those with a topic test but no batches
-  const {
-    allPreviews: previews,
-    isLoading,
-    hasError,
-    reload,
-  } = useTopicPreviews();
-  const preview =
-    previews.find(item => item.catalogueTopicId === topicId) ?? null;
+  const { tests, isLoading, hasError, reload } = useTopicTests();
+  const preview = tests.find(item => item.catalogueTopicId === topicId) ?? null;
   const questionCount = findTopicTestSize(topicId);
 
   return (
