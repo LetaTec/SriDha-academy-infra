@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/react-query';
 // them; a change on the server (a payment) invalidates the keys it affects.
 export const QUERY_KEY = {
   catalogue: ['catalogue'],
+  topicTests: ['topic-tests'],
   teamOrders: ['team-orders'],
   todayTeamLogins: ['today-team-logins'],
   refunds: ['refunds'],

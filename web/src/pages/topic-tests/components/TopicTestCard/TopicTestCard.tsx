@@ -59,9 +59,7 @@ export const TopicTestCard = ({
           color="positive"
           label={TEXT.readyStatus(
             questionCount,
-            preview.topic.testPrice
-              ? formatPrice(preview.topic.testPrice)
-              : null,
+            preview.testPrice ? formatPrice(preview.testPrice) : null,
           )}
         />
         <span className={cn('action')}>

@@ -17,6 +17,7 @@ const preview = (
   subject: SUBJECT.accountancy,
   catalogueTopicId: `topic_${title}`,
   topic: buildTopic(`topic_${title}`, title, level),
+  testPrice: null,
 });
 
 const PREVIEWS = [

@@ -1699,4 +1699,29 @@ export const MIGRATIONS: readonly Migration[] = [
       WHERE id = 'batch_mathematics_quadratic_equations_class_10_b3';
     `,
   },
+  {
+    // Topic tests stand on their own (db/topicTests.ts): a test needs no
+    // topic in the catalogue, so an attempt no longer points at one. Each
+    // attempt keeps the test's name for receipts and reports, copied here
+    // from the catalogue for the attempts already sold. topic_id stays the
+    // test's id. To reverse (only while every attempt's test is a topic):
+    //   ALTER TABLE test_attempts DROP COLUMN topic_title,
+    //     ADD FOREIGN KEY (topic_id) REFERENCES topics (id) ON DELETE RESTRICT;
+    id: '033_topic_tests_stand_alone',
+    sql: `
+      ALTER TABLE test_attempts ADD COLUMN topic_title TEXT;
+      UPDATE test_attempts a SET topic_title = t.title
+      FROM topics t WHERE t.id = a.topic_id;
+      ALTER TABLE test_attempts ALTER COLUMN topic_title SET NOT NULL;
+
+      DO $$
+      DECLARE topic_link TEXT;
+      BEGIN
+        SELECT conname INTO STRICT topic_link FROM pg_constraint
+        WHERE conrelid = 'test_attempts'::regclass AND contype = 'f'
+          AND confrelid = 'topics'::regclass;
+        EXECUTE format('ALTER TABLE test_attempts DROP CONSTRAINT %I', topic_link);
+      END $$;
+    `,
+  },
 ];

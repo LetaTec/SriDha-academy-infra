@@ -13,7 +13,11 @@ import type {
 } from '../../contracts/payments.js';
 import { transaction } from '../../db/client.js';
 import { RETIRED_TOPIC_IDS } from '../../db/retiredTopics.js';
-import { TOPIC_TEST_IDS, TOPIC_TEST_PRICE_PAISE } from '../../db/topicTests.js';
+import {
+  findTopicTestEntry,
+  TOPIC_TEST_PRICE_PAISE,
+  topicTestPurchaseTitle,
+} from '../../db/topicTests.js';
 import { ApiError, ERROR_CODE } from '../../http/errors.js';
 import { logger } from '../../logging/logger.js';
 import { findUserIdByEmail } from '../auth/auth.repository.js';
@@ -56,7 +60,6 @@ import {
   findPaymentById,
   findPreRegistration,
   findTopicForPreRegistration,
-  findTopicForTest,
   insertBuyerIfNew,
   insertPayment,
   insertPreRegistration,
@@ -441,25 +444,30 @@ const prepareTestAttempt = async (
   const now = context.now();
   const timestamp = now.toISOString();
 
+  // Tests stand on their own (db/topicTests.ts): a test needs no topic in
+  // the catalogue
+  if (RETIRED_TOPIC_IDS.has(topicId)) {
+    throw new ApiError(
+      404,
+      ERROR_CODE.topicNotFound,
+      'This topic no longer exists',
+    );
+  }
+  const test = findTopicTestEntry(topicId);
+  if (!test) {
+    throw new ApiError(
+      409,
+      ERROR_CODE.testNotAvailable,
+      'This topic does not have a test yet',
+    );
+  }
+  const topic: Checkout['topic'] = {
+    id: test.id,
+    title: topicTestPurchaseTitle(test),
+    level: test.level,
+  };
+
   return transaction(context.db, async tx => {
-    const topic = await findTopicForTest(tx, topicId);
-
-    if (!topic || RETIRED_TOPIC_IDS.has(topicId)) {
-      throw new ApiError(
-        404,
-        ERROR_CODE.topicNotFound,
-        'This topic no longer exists',
-      );
-    }
-
-    if (!TOPIC_TEST_IDS.has(topicId)) {
-      throw new ApiError(
-        409,
-        ERROR_CODE.testNotAvailable,
-        'This topic does not have a test yet',
-      );
-    }
-
     const attempts = await listTestAttemptRows(tx, userId, topicId);
     const unused = attempts.find(attempt => isAttemptAvailable(attempt, now));
     if (unused) {
@@ -480,6 +488,7 @@ const prepareTestAttempt = async (
         id: testAttemptId,
         userId,
         topicId,
+        topicTitle: topic.title,
         status: TEST_ATTEMPT_STATUS.pendingPayment,
         timestamp,
       });
@@ -490,7 +499,7 @@ const prepareTestAttempt = async (
       preRegistrationId: null,
       testAttemptId,
       amountPaise: TOPIC_TEST_PRICE_PAISE,
-      topic: toPurchaseTopic(topic),
+      topic,
       batch: null,
     };
   });

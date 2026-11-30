@@ -54,9 +54,9 @@ describe('payments', () => {
         subject.chapters.flatMap(chapter => chapter.topics),
     );
 
-    // The roster topics, the topics with a topic test (GST is retired) and
-    // the 16 Class 8 Mathematics chapters
-    assert.equal(topics.length, 23 + 16);
+    // The roster topics and the topics that had a topic test (GST is
+    // retired); tests themselves are not catalogue topics
+    assert.equal(topics.length, 23);
     assert.ok(
       topics.every((topic: { price: unknown }) => topic.price !== null),
     );
