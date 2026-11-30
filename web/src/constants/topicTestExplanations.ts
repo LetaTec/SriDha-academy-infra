@@ -2,6 +2,8 @@
 // in topicTestPapers.ts. Shown under a question once the paper is marked.
 // Written by us; a tutor checks them with the answers.
 
+import { CLASS_8_MATHS_TOPIC_TEST_EXPLANATIONS } from './class8MathsTopicTestExplanations';
+
 const GST = [
   'Jaipur is in Rajasthan and Lucknow in Uttar Pradesh: a supply between two states attracts IGST',
   '18% GST within a state splits into 9% CGST and 9% SGST, and 9% of ₹50,000 is ₹4,500',
@@ -198,4 +200,5 @@ export const TOPIC_TEST_EXPLANATIONS: Readonly<
   topic_physics_current_electricity_class_12: CURRENT_ELECTRICITY,
   topic_physics_laws_of_motion_class_11: LAWS_OF_MOTION,
   topic_accounts_partnership_class_12: PARTNERSHIP_ACCOUNTS,
+  ...CLASS_8_MATHS_TOPIC_TEST_EXPLANATIONS,
 };

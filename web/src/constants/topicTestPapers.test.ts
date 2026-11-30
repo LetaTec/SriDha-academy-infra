@@ -13,11 +13,16 @@ describe('topic test papers', () => {
     }),
   );
 
-  it('has a paper for each of the eight featured topics', () => {
-    expect(papers).toHaveLength(8);
+  it('has a paper for each featured topic and each Class 8 Mathematics chapter', () => {
+    expect(papers).toHaveLength(8 + 16);
     papers.forEach(paper =>
-      expect(paper.topicId).toMatch(/^topic_[a-z0-9_]+_class_1[12]$/),
+      expect(paper.topicId).toMatch(/^topic_[a-z0-9_]+_class_(8|11|12)$/),
     );
+    expect(
+      papers.filter(paper =>
+        /^topic_mathematics_[a-z_]+_class_8$/.test(paper.topicId),
+      ),
+    ).toHaveLength(16);
   });
 
   it.each(papers)(

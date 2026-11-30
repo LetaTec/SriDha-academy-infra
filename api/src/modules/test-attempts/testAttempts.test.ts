@@ -108,7 +108,11 @@ describe('topic test attempts', () => {
     // GST is retired, its test with it
     assert.equal(byId.get(GST_TOPIC), undefined);
     assert.equal(byId.get(CLASS_TOPIC)?.testPrice, null);
-    assert.equal(topics.filter(topic => topic.testPrice !== null).length, 7);
+    // 7 featured tests and 16 Class 8 Mathematics chapters
+    assert.equal(
+      topics.filter(topic => topic.testPrice !== null).length,
+      7 + 16,
+    );
   });
 
   it('needs a signed-in student to buy an attempt', async () => {
