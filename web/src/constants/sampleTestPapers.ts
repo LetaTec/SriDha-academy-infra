@@ -4,6 +4,103 @@ import { type PaperRow as Row, toPaper } from './paperRows';
 // The sample test papers: 20 questions for each subject of each class or
 // exam, written as rows (see paperRows.ts).
 
+// Class 8
+
+const CLASS_8_MATHEMATICS: readonly Row[] = [
+  ['(−7/8) ÷ (−7/16) =', '2', '1/2', '−2', '49/128'],
+  ['If 4(x + 3) = 2(x − 1), then x =', '−7', '7', '−5', '5'],
+  [
+    'Each interior angle of a regular octagon is',
+    '135°',
+    '45°',
+    '120°',
+    '150°',
+  ],
+  [
+    'Which set of measurements fixes a unique quadrilateral?',
+    'Four sides and one diagonal',
+    'Four sides only',
+    'Four angles only',
+    'Three sides only',
+  ],
+  [
+    'A die is thrown once. The probability of getting a multiple of 3 is',
+    '1/3',
+    '1/6',
+    '1/2',
+    '2/3',
+  ],
+  ['√(144/225) =', '4/5', '12/25', '5/4', '2/3'],
+  ['∛(−1728) =', '−12', '12', '−14', '−16'],
+  [
+    '₹5,000 at 10% per annum, compounded annually, amounts in 2 years to',
+    '₹6,050',
+    '₹6,000',
+    '₹5,500',
+    '₹6,100',
+  ],
+  ['(x − 4)(x + 4) =', 'x² − 16', 'x² + 16', 'x² − 8x − 16', 'x² − 8'],
+  ['How many edges does a pentagonal prism have?', '15', '10', '7', '12'],
+  [
+    'The volume of a cube of side 6 cm is',
+    '216 cm³',
+    '36 cm³',
+    '216 cm²',
+    '18 cm³',
+  ],
+  ['(−1/2)⁻³ =', '−8', '8', '−1/8', '1/8'],
+  [
+    '12 pens cost ₹180. At the same rate, 7 pens cost',
+    '₹105',
+    '₹120',
+    '₹84',
+    '₹126',
+  ],
+  [
+    '10 workers finish a job in 12 days. 8 workers finish it in',
+    '15 days',
+    '10 days',
+    '9.6 days',
+    '14 days',
+  ],
+  [
+    'x² − 10x + 25 =',
+    '(x − 5)²',
+    '(x + 5)²',
+    '(x − 5)(x + 5)',
+    '(x − 25)(x − 1)',
+  ],
+  [
+    'The point (0, 7) lies on',
+    'the y-axis',
+    'the x-axis',
+    'neither axis',
+    'the line through (7, 7) and (1, 1)',
+  ],
+  ['5x6 is a multiple of 9. The digit x is', '7', '2', '9', '0'],
+  [
+    'The smallest perfect square divisible by 4, 9 and 10 is',
+    '900',
+    '180',
+    '360',
+    '3600',
+  ],
+  [
+    'A trapezium has parallel sides of 12 cm and 8 cm, 5 cm apart. Its area is',
+    '50 cm²',
+    '100 cm²',
+    '480 cm²',
+    '25 cm²',
+  ],
+  [
+    'A price rises from ₹50 to ₹60. The percentage increase is',
+    '20%',
+    '10%',
+    '16.67%',
+    '60%',
+  ],
+];
+
 // Class 11
 
 const CLASS_11_ACCOUNTANCY: readonly Row[] = [
@@ -3836,6 +3933,9 @@ const CA_BUSINESS_MATHS: readonly Row[] = [
 ];
 
 export const SAMPLE_TEST_BANK = {
+  class8: {
+    mathematics: toPaper('8-mathematics', CLASS_8_MATHEMATICS),
+  },
   class11: {
     accountancy: toPaper('11-accountancy', CLASS_11_ACCOUNTANCY),
     businessStudies: toPaper('11-business-studies', CLASS_11_BUSINESS_STUDIES),

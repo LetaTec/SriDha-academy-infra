@@ -5,6 +5,7 @@ import { PaperAnswers } from '@components/assessment/PaperAnswers/PaperAnswers';
 import { PaperSheet } from '@components/assessment/PaperSheet/PaperSheet';
 import { ButtonBase } from '@components/ui/ButtonBase/ButtonBase';
 import {
+  SAMPLE_TEST_DEFAULT_TRACK,
   SAMPLE_TEST_DURATION_SECONDS,
   SAMPLE_TEST_QUESTION_COUNT as TOTAL,
   SAMPLE_TEST_TRACKS,
@@ -56,10 +57,10 @@ export type SampleTestPaperProps = {
 };
 
 // A 20-question sample test on a paper sheet. The student picks a class or
-// exam (Class 11, JEE, CA / CPT, …), then a subject in it; each choice
+// exam (Class 8, Class 11, JEE, CA / CPT, …), then a subject in it; each choice
 // opens a fresh paper. The clock starts with the first answer.
 export const SampleTestPaper = ({
-  initialTrack = SAMPLE_TEST_TRACKS[0].key,
+  initialTrack = SAMPLE_TEST_DEFAULT_TRACK,
   initialSubject,
   onChange,
   layout = 'compact',
