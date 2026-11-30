@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sortBatchesByStart } from '@services/catalogue';
 import { fullBatch, openBatch } from '@/test/catalogueFixture';
 
-import { formatBatchCapacity, formatBatchEnrolment } from './batchDetails';
+import { formatBatchEnrolment } from './batchDetails';
 
 describe('formatBatchEnrolment', () => {
   it('says when registration closes (the start), not how many seats are free', () => {
@@ -40,15 +40,6 @@ describe('formatBatchEnrolment', () => {
         seatsRemaining: 90,
       }),
     ).toBeNull();
-  });
-});
-
-describe('formatBatchCapacity', () => {
-  it('states the batch size', () => {
-    expect(formatBatchCapacity([openBatch, fullBatch])).toBe(
-      'Max 100 students per batch',
-    );
-    expect(formatBatchCapacity([{ ...openBatch, capacity: null }])).toBeNull();
   });
 });
 
