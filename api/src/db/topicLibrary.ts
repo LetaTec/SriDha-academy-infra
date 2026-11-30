@@ -1,7 +1,7 @@
 // Every topic on the website: the topics on the team's roster
 // (sessionOneRoster.ts), whose batches are the only classes, and the topics
-// that have a topic test (web/src/constants/topicTestPapers.ts), which have
-// no batches. This list is the only copy: the seed writes it to the
+// that had a topic test before tests stood on their own (db/topicTests.ts),
+// which have no batches. This list is the only copy: the seed writes it to the
 // database and the website reads it from GET /api/catalogue. Add a topic
 // here when the roster adds one. Roster topics receive a Q&A curriculum
 // item automatically.

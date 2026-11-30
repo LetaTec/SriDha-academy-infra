@@ -7,8 +7,10 @@ import {
   type SubjectKey,
 } from '@constants/topics';
 
+import type { TopicTest } from '@contracts/topicTests';
+
 import { listTopics } from './mappers';
-import type { Batch, Subject, Topic, Tutor } from './types';
+import type { Batch, Price, Subject, Topic, Tutor } from './types';
 
 // A topic as its card shows it, built from the catalogue
 export type TopicPreview = {
@@ -22,6 +24,8 @@ export type TopicPreview = {
   catalogueTopicId: string;
   // The catalogue topic, with its fee and batches
   topic: Topic;
+  // What one attempt at the topic's test costs; null for a class
+  testPrice: Price | null;
 };
 
 const SUBJECT_BY_SLUG = new Map(
@@ -51,6 +55,7 @@ export const toTopicPreviews = (
         subtopics: topic.lessons.map(lesson => lesson.title),
         catalogueTopicId: topic.id,
         topic,
+        testPrice: null,
       },
     ];
   });
@@ -69,6 +74,42 @@ export const toTopicPreviews = (
 
   return [...featured, ...others];
 };
+
+// Every topic test as a card. A test is not a class: it has no batches,
+// tutor or fee of its own, only the price of an attempt. Its topic is
+// filled in so the test pages and checkout can show it like a topic.
+export const toTopicTestPreviews = (
+  tests: readonly TopicTest[],
+): TopicPreview[] =>
+  tests.flatMap(test => {
+    const subjectKey = SUBJECT_BY_SLUG.get(test.subject);
+    if (!subjectKey) return [];
+
+    return [
+      {
+        title: test.title,
+        level: test.level,
+        subject: subjectKey,
+        icon: isIconName(test.icon) ? test.icon : SUBJECT_ICON[subjectKey],
+        subtopics: test.covers,
+        catalogueTopicId: test.id,
+        topic: {
+          id: test.id,
+          title: test.title,
+          shortTitle: test.title,
+          summary: '',
+          level: test.level,
+          icon: test.icon,
+          featuredRank: null,
+          price: null,
+          tutor: null,
+          lessons: [],
+          batches: [],
+        },
+        testPrice: test.price,
+      },
+    ];
+  });
 
 // A topic is open when it has published batches
 export const hasBatches = (preview: TopicPreview) =>

@@ -6,8 +6,8 @@ export type Migration = {
 // Append new migrations to the end of this list. Never edit a migration that
 // has already been applied to a shared database — add a new one instead.
 //
-// Numbers 028 to 032 appear twice, on purpose. Main's topic-test, contact,
-// session-history and roster migrations and the production-readiness
+// Numbers 028 to 033 appear twice, on purpose. Main's topic-test, contact,
+// session-history, roster and stand-alone-test migrations and the production-readiness
 // branch's sign-up, payment-exception, credit-note and document migrations
 // were written at the same time and merged (PR #52) with their ids and SQL
 // unchanged, because a database that has already applied either set records
@@ -1706,6 +1706,31 @@ export const MIGRATIONS: readonly Migration[] = [
       UPDATE batches
       SET start_date = '2027-01-17', schedule_label = '17th & 18th January'
       WHERE id = 'batch_mathematics_quadratic_equations_class_10_b3';
+    `,
+  },
+  {
+    // Topic tests stand on their own (db/topicTests.ts): a test needs no
+    // topic in the catalogue, so an attempt no longer points at one. Each
+    // attempt keeps the test's name for receipts and reports, copied here
+    // from the catalogue for the attempts already sold. topic_id stays the
+    // test's id. To reverse (only while every attempt's test is a topic):
+    //   ALTER TABLE test_attempts DROP COLUMN topic_title,
+    //     ADD FOREIGN KEY (topic_id) REFERENCES topics (id) ON DELETE RESTRICT;
+    id: '033_topic_tests_stand_alone',
+    sql: `
+      ALTER TABLE test_attempts ADD COLUMN topic_title TEXT;
+      UPDATE test_attempts a SET topic_title = t.title
+      FROM topics t WHERE t.id = a.topic_id;
+      ALTER TABLE test_attempts ALTER COLUMN topic_title SET NOT NULL;
+
+      DO $$
+      DECLARE topic_link TEXT;
+      BEGIN
+        SELECT conname INTO STRICT topic_link FROM pg_constraint
+        WHERE conrelid = 'test_attempts'::regclass AND contype = 'f'
+          AND confrelid = 'topics'::regclass;
+        EXECUTE format('ALTER TABLE test_attempts DROP CONSTRAINT %I', topic_link);
+      END $$;
     `,
   },
   {

@@ -1246,7 +1246,7 @@ export const findPaymentConfirmationRow = (
     `SELECT p.id, p.billing_name, p.billing_email, p.amount_paise,
             p.provider_payment_id, b.name AS batch_name,
             (p.test_attempt_id IS NOT NULL) AS is_test,
-            COALESCE(enrolled.title, registered.title, tested.title) AS topic_title
+            COALESCE(enrolled.title, registered.title, a.topic_title) AS topic_title
      FROM payments p
      LEFT JOIN enrolments e ON e.id = p.enrolment_id
      LEFT JOIN batches b ON b.id = e.batch_id
@@ -1254,7 +1254,6 @@ export const findPaymentConfirmationRow = (
      LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
      LEFT JOIN topics registered ON registered.id = r.topic_id
      LEFT JOIN test_attempts a ON a.id = p.test_attempt_id
-     LEFT JOIN topics tested ON tested.id = a.topic_id
      WHERE p.id = $1`,
     [paymentId],
   );
@@ -1462,13 +1461,4 @@ export const listFailedPaymentsForCapture = (
       params.notCheckedSince,
       params.limit,
     ],
-  );
-
-// A topic, for buying an attempt at its test
-export const findTopicForTest = (db: DatabaseClient, topicId: string) =>
-  db.get<Row>(
-    `SELECT t.id AS t_id, t.title AS t_title, t.level AS t_level
-     FROM topics t
-     WHERE t.id = $1`,
-    [topicId],
   );

@@ -40,6 +40,7 @@ import { useAuth } from '@context/AuthContext';
 import { useApiForm } from '@hooks/useApiForm';
 import { useRefreshAfterPayment } from '@hooks/useRefreshAfterPayment';
 import { useTopicPreviews } from '@hooks/useTopicPreviews';
+import { useTopicTests } from '@hooks/useTopicTests';
 import {
   getBatchStatusColor,
   getBatchStatusLabel,
@@ -208,18 +209,17 @@ const CheckoutPage = () => {
   // An attempt at a topic's test, instead of a seat
   const testTopicId = searchParams.get(CHECKOUT_QUERY_PARAM.test);
   const isTest = testTopicId !== null;
-  const { previews, allPreviews, isLoading, hasError, reload } =
-    useTopicPreviews();
+  const catalogue = useTopicPreviews();
+  const topicTests = useTopicTests();
+  // A test comes from the list of topic tests, not the catalogue's classes
+  const { isLoading, hasError, reload } = isTest ? topicTests : catalogue;
   const navigate = useNavigate();
 
-  // Test topics have no batches, so they come from every topic
   const preview = isTest
-    ? (allPreviews.find(
-        item =>
-          item.catalogueTopicId === testTopicId &&
-          item.topic.testPrice !== null,
-      ) ?? null)
-    : (previews.find(item => item.catalogueTopicId === topicId) ?? null);
+    ? (topicTests.tests.find(item => item.catalogueTopicId === testTopicId) ??
+      null)
+    : (catalogue.previews.find(item => item.catalogueTopicId === topicId) ??
+      null);
 
   // Back to where the topic was chosen, or to the Topics page when the
   // checkout link was opened directly
@@ -325,7 +325,7 @@ const CheckoutDetails = ({
     openBatches.find(item => item.id === preferredBatchId) ??
     openBatches[0] ??
     null;
-  const price = isTest ? topic.testPrice : topic.price;
+  const price = isTest ? preview.testPrice : topic.price;
   const amount = price ? formatPrice(price) : null;
   const canPay =
     Boolean(amount) &&

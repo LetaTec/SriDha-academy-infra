@@ -1214,10 +1214,11 @@ describe('Q&A curriculum for roster topics', () => {
 });
 
 // Two lines of work added migrations 028 onwards at the same time: main's
-// topic tests, contact details, session history and roster changes, and the
-// production-readiness branch's sign-up codes, payment exceptions, credit
-// notes and documents. They were merged with their ids and SQL unchanged,
-// so the numeric prefix 028 to 032 appears twice. The runner records each
+// topic tests, contact details, session history, roster changes and
+// stand-alone topic tests, and the production-readiness branch's sign-up
+// codes, payment exceptions, credit notes and documents. They were merged
+// with their ids and SQL unchanged, so the numeric prefix 028 to 033 appears
+// twice. The runner records each
 // migration by its whole id and applies the ones not yet recorded, in list
 // order, so that is safe: but an id must never repeat, and either line's
 // migrations must be able to run first.
@@ -1228,6 +1229,7 @@ describe('migration list after merging two lines of work', () => {
     '030_auth_session_history',
     '031_roster_topic_qna_lesson',
     '032_quadratic_equations_january_batches',
+    '033_topic_tests_stand_alone',
   ]);
 
   it('never repeats a migration id', () => {
@@ -1235,7 +1237,7 @@ describe('migration list after merging two lines of work', () => {
     assert.equal(new Set(ids).size, ids.length);
   });
 
-  it('keeps every id as "<number>_<name>", in a number order that only repeats 028 to 032', () => {
+  it('keeps every id as "<number>_<name>", in a number order that only repeats 028 to 033', () => {
     const numbers = MIGRATIONS.map(item => Number(item.id.slice(0, 3)));
     for (const [index, id] of MIGRATIONS.map(item => item.id).entries()) {
       assert.match(id, /^\d{3}_[a-z0-9_]+$/, id);
@@ -1251,7 +1253,7 @@ describe('migration list after merging two lines of work', () => {
     );
     assert.deepEqual(
       [...new Set(repeated)].sort(),
-      [28, 29, 30, 31, 32],
+      [28, 29, 30, 31, 32, 33],
       'only the merged range repeats a prefix',
     );
   });
@@ -1316,8 +1318,8 @@ describe('migration list after merging two lines of work', () => {
 describe('migration 038: sign-up requests keep their contact details', () => {
   it('stores all four details or none, and a PIN code in the 6-digit form', async () => {
     const db = await openDatabase(':memory:');
-    await runMigrations(db);
     try {
+      await runMigrations(db);
       const insert = (id: string, extra: string) =>
         db.query(
           `INSERT INTO sign_up_verifications (id, email, created_at, expires_at${extra.split('|')[0]})
@@ -1340,6 +1342,46 @@ describe('migration 038: sign-up requests keep their contact details', () => {
         ),
         /pin_code/,
       );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('migration 033: topic tests stand on their own', () => {
+  it("keeps each attempt's test name and lets a test have no catalogue topic", async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '033_topic_tests_stand_alone');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, password_hash, created_at, updated_at)
+         VALUES ('tester', 'tester@example.com', NULL, NOW(), NOW())`,
+      );
+      await db.query(
+        `INSERT INTO test_attempts (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('sold', 'tester', 'topic_physics_ray_optics_class_12',
+                 'CONFIRMED', NOW(), NOW())`,
+      );
+
+      await runMigrations(db);
+
+      const sold = await db.get<{ topic_title: string }>(
+        "SELECT topic_title FROM test_attempts WHERE id = 'sold'",
+      );
+      assert.equal(sold?.topic_title, 'Learn Ray optics for Class 12');
+
+      // A test that is not a catalogue topic can now be bought
+      await db.query(
+        `INSERT INTO test_attempts
+           (id, user_id, topic_id, topic_title, status, created_at, updated_at)
+         VALUES ('new', 'tester', 'topic_mathematics_rational_numbers_class_8',
+                 'Learn Rational numbers for Class 8', 'PENDING_PAYMENT', NOW(), NOW())`,
+      );
+      const count = await db.get<{ n: number }>(
+        'SELECT COUNT(*)::int AS n FROM test_attempts',
+      );
+      assert.equal(count?.n, 2);
     } finally {
       await db.close();
     }

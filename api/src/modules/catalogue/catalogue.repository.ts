@@ -11,7 +11,6 @@ import type {
 } from '../../contracts/catalogue.js';
 import type { DatabaseClient, Row } from '../../db/client.js';
 import { RETIRED_TOPIC_IDS } from '../../db/retiredTopics.js';
-import { TOPIC_TEST_IDS, TOPIC_TEST_PRICE_PAISE } from '../../db/topicTests.js';
 
 export type {
   Batch,
@@ -206,9 +205,6 @@ export const getCatalogue = async ({
     'chapter_id',
     (row): Topic => ({
       ...toTopicSummary(row),
-      testPrice: TOPIC_TEST_IDS.has(String(row.id))
-        ? toPrice(TOPIC_TEST_PRICE_PAISE, null)
-        : null,
       tutor:
         row.tutor_id === null
           ? null

@@ -18,6 +18,7 @@ import {
 import { LANDING_TEXT } from '@constants/landing';
 import { TOPIC_FILTER_PARAM } from '@constants/topics';
 import { useTopicPreviews } from '@hooks/useTopicPreviews';
+import { useTopicTests } from '@hooks/useTopicTests';
 import type { TopicPreview } from '@services/catalogue';
 import { searchTopicPreviews } from '@utils/topicSearch';
 
@@ -48,29 +49,45 @@ const TopicTestGroup = ({
         <TopicTestCard
           key={preview.catalogueTopicId}
           preview={preview}
-          questionCount={findTopicTestSize(preview.catalogueTopicId)}
+          questionCount={
+            preview.testPrice
+              ? findTopicTestSize(preview.catalogueTopicId)
+              : null
+          }
         />
       ))}
     </CardGrid>
   </section>
 );
 
-// The Topic Test Paper page: every topic from the catalogue, searchable.
-// Topics with a test come first and open it; the rest say it is coming.
+// The Topic Test Paper page, searchable: every topic test first (tests
+// stand apart from the classes), then the catalogue's other topics, whose
+// tests are coming.
 const TopicTestsPage = () => {
-  // Every topic, including those with a topic test but no batches
-  const {
-    allPreviews: previews,
-    isLoading,
-    hasError,
-    reload,
-  } = useTopicPreviews();
+  const tests = useTopicTests();
+  const catalogue = useTopicPreviews();
+  const isLoading = tests.isLoading || catalogue.isLoading;
+  const hasError = tests.hasError || catalogue.hasError;
+  const reload = () => {
+    if (tests.hasError) tests.reload();
+    if (catalogue.hasError) catalogue.reload();
+  };
+  const previews = useMemo(() => {
+    const testIds = new Set(tests.tests.map(test => test.catalogueTopicId));
+    return [
+      ...tests.tests,
+      ...catalogue.allPreviews.filter(
+        preview => !testIds.has(preview.catalogueTopicId),
+      ),
+    ];
+  }, [tests.tests, catalogue.allPreviews]);
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get(TOPIC_FILTER_PARAM.query) ?? '';
 
   const { results, ready, soon } = useMemo(() => {
     const matches = searchTopicPreviews(previews, query).results;
     const hasTest = (preview: TopicPreview) =>
+      preview.testPrice !== null &&
       findTopicTestSize(preview.catalogueTopicId) !== null;
     return {
       results: matches,
@@ -79,7 +96,9 @@ const TopicTestsPage = () => {
     };
   }, [previews, query]);
   const readyCount = previews.filter(
-    preview => findTopicTestSize(preview.catalogueTopicId) !== null,
+    preview =>
+      preview.testPrice !== null &&
+      findTopicTestSize(preview.catalogueTopicId) !== null,
   ).length;
 
   // Replacing the history entry keeps Back for leaving the page

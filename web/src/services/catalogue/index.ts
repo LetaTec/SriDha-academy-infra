@@ -1,4 +1,4 @@
-export { getCatalogue } from './api';
+export { getCatalogue, getTopicTests } from './api';
 export {
   getBatchTimeline,
   listBatchSessions,
@@ -21,6 +21,7 @@ export {
   findTeacher,
   listTeachers,
   toTopicPreviews,
+  toTopicTestPreviews,
   type TopicPreview,
 } from './topicPreviews';
 export type {
