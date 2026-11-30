@@ -9,6 +9,8 @@ export type PaymentConfirmation = {
   fullName: string;
   topic: string;
   batch: string | null;
+  // True when the payment bought an attempt at the topic's test, not a seat
+  isTest?: boolean;
   amount: string;
   paymentReference: string;
   topicsUrl: string;
@@ -20,6 +22,7 @@ export type PaymentFinanceCopy = {
   fullName: string;
   topic: string;
   batch: string | null;
+  isTest?: boolean;
   amount: string;
   paymentReference: string;
 };
@@ -52,14 +55,22 @@ const describeFinanceCopy = ({
   fullName,
   topic,
   batch,
+  isTest,
   amount,
 }: PaymentFinanceCopy) =>
-  `${fullName} paid ${amount} for ${topic}${batch ? ` (${batch})` : ' (pre-registration)'}.`;
+  `${fullName} paid ${amount} for ${topic}${isTest ? ' (topic test)' : batch ? ` (${batch})` : ' (pre-registration)'}.`;
 
-const describePayment = ({ topic, batch, amount }: PaymentConfirmation) =>
-  batch
-    ? `We have received your payment of ${amount} for ${topic}. Your seat in the ${batch} is confirmed.`
-    : `We have received your payment of ${amount} to pre-register for ${topic}. We will email you as soon as its first batch opens.`;
+const describePayment = ({
+  topic,
+  batch,
+  isTest,
+  amount,
+}: PaymentConfirmation) =>
+  isTest
+    ? `We have received your payment of ${amount} for the ${topic} topic test. Your attempt is ready on the topic tests page.`
+    : batch
+      ? `We have received your payment of ${amount} for ${topic}. Your seat in the ${batch} is confirmed.`
+      : `We have received your payment of ${amount} to pre-register for ${topic}. We will email you as soon as its first batch opens.`;
 
 // Development and browser tests only: production refuses the console
 // transport. With MAIL_CONSOLE_FILE set, each email is also appended to that

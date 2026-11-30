@@ -6,7 +6,11 @@ import { QueryClient } from '@tanstack/react-query';
 export const QUERY_KEY = {
   catalogue: ['catalogue'],
   teamOrders: ['team-orders'],
+  todayTeamLogins: ['today-team-logins'],
   refunds: ['refunds'],
+  myBatches: ['my-batches'],
+  // One topic's attempts are ['test-attempts', topicId]
+  testAttempts: ['test-attempts'],
 } as const;
 
 const MINUTE_MS = 60 * 1000;

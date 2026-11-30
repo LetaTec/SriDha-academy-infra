@@ -8,14 +8,15 @@ import { RuledList } from '@components/ui/RuledList/RuledList';
 import { Skeleton } from '@components/ui/Skeleton/Skeleton';
 import { StatusDot } from '@components/ui/StatusDot/StatusDot';
 import { Text } from '@components/ui/Text/Text';
-import {
-  BATCH_AVAILABILITY_COLOR,
-  BATCH_AVAILABILITY_LABEL,
-  CATALOGUE_TEXT,
-} from '@constants/catalogue';
+import { CATALOGUE_TEXT } from '@constants/catalogue';
 import { BOOK_TEXT } from '@constants/home';
 import { APP_ROUTES } from '@constants/routes';
-import { isBatchOpen, type Batch } from '@services/catalogue';
+import {
+  isBatchOpen,
+  type Batch,
+  getBatchStatusColor,
+  getBatchStatusLabel,
+} from '@services/catalogue';
 import { formatDateOnly, formatWallClockTime } from '@utils/date';
 
 import type { BookPageContent } from './bookPages';
@@ -137,8 +138,8 @@ export const BookPage = ({
                   <div className={cn('batchFooter')}>
                     <span className={cn('batchStatus')}>
                       <StatusDot
-                        color={BATCH_AVAILABILITY_COLOR[batch.availability]}
-                        label={BATCH_AVAILABILITY_LABEL[batch.availability]}
+                        color={getBatchStatusColor(batch)}
+                        label={getBatchStatusLabel(batch)}
                       />
                     </span>
                     <Button

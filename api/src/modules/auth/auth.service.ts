@@ -5,6 +5,7 @@ import type {
   AuthUser,
   StudentStandard,
   StudentStream,
+  AccountContact,
 } from '../../contracts/auth.js';
 import { transaction, type DatabaseClient } from '../../db/client.js';
 import { ApiError, ERROR_CODE } from '../../http/errors.js';
@@ -168,6 +169,18 @@ export const getAuthUser = async (
     email: String(row.email),
     role,
     name: name === null ? null : String(name),
+    contact:
+      row.mobile === null ||
+      row.state === null ||
+      row.city === null ||
+      row.pin_code === null
+        ? null
+        : {
+            mobile: String(row.mobile),
+            state: String(row.state) as AccountContact['state'],
+            city: String(row.city),
+            pinCode: String(row.pin_code),
+          },
     student:
       row.student_id === null
         ? null
@@ -198,6 +211,14 @@ const invalidSignUpCode = () =>
     ERROR_CODE.invalidSignUpCode,
     'That code is wrong or has expired. Check the email, or ask for a new code.',
   );
+
+// The contact details a student gives with the sign-up request
+const contactOf = (input: SignUpInput) => ({
+  mobile: input.mobile,
+  state: input.state,
+  city: input.city,
+  pinCode: input.pinCode,
+});
 
 // Step 1 of sign-up: a name, email and password. Nothing is created yet and
 // nobody is signed in. The answer never depends on the email, so it cannot
@@ -260,6 +281,7 @@ export const requestSignUp = async (
         fullName: null,
         passwordHash: null,
         codeHash: null,
+        contact: null,
         createdAt: timestamp,
         expiresAt,
       });
@@ -274,6 +296,7 @@ export const requestSignUp = async (
       fullName: input.fullName,
       passwordHash,
       codeHash: hashCode(id, code),
+      contact: contactOf(input),
       createdAt: timestamp,
       expiresAt,
     });
@@ -322,6 +345,24 @@ export const confirmSignUp = async (
     throw invalidSignUpCode();
   }
 
+  // A request made before contact details were kept has none to use: the
+  // student asks for a new code (the answer looks like any wrong code)
+  if (
+    row.mobile === null ||
+    row.state === null ||
+    row.city === null ||
+    row.pin_code === null
+  ) {
+    await verifyAgainstDummyHash(input.password);
+    throw invalidSignUpCode();
+  }
+  const contact = {
+    mobile: String(row.mobile),
+    state: String(row.state),
+    city: String(row.city),
+    pinCode: String(row.pin_code),
+  };
+
   const attempts = await countSignUpCodeAttempt(db, String(row.id));
   // The code proves the inbox; the password proves this is the person who
   // asked for that code. Without it, someone who asked first with their own
@@ -361,6 +402,7 @@ export const confirmSignUp = async (
           passwordHash: String(row.password_hash),
           role: USER_ROLE.student,
           timestamp,
+          ...contact,
         });
       } catch (error) {
         if (isUniqueViolation(error)) throw emailAlreadyRegistered();
@@ -377,6 +419,7 @@ export const confirmSignUp = async (
       passwordHash: String(row.password_hash),
       role: USER_ROLE.student,
       timestamp,
+      ...contact,
     });
     if (!isClaimed) throw emailAlreadyRegistered();
     fromCheckout = true;

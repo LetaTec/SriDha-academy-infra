@@ -5,6 +5,7 @@ import { loadConfig } from '../config/env.js';
 import { seedCatalogue } from '../db/catalogueSeed.js';
 import { openDatabase, runMigrations } from '../db/client.js';
 import type { Mailer, PaymentFinanceCopy } from '../mail/mailer.js';
+import type { IndianState } from '../contracts/payments.js';
 import { configureLogger } from '../logging/logger.js';
 import { syncStaffRoles, type StaffEmails } from '../modules/auth/roles.js';
 import { processEmailOutbox } from '../modules/outbox/outbox.service.js';
@@ -83,6 +84,8 @@ export const startTestServer = async ({
     email: string;
     topic: string;
     batch: string | null;
+    isTest?: boolean;
+    paymentReference: string;
   }> = [];
   const mailer: Mailer | null = mailerOverride
     ? mailerOverride
@@ -239,11 +242,10 @@ export const startTestServer = async ({
     student: { fullName: string; email: string; password: string },
     client: TestClient = createClient(),
   ) => {
-    const requested = await client.request(
-      'POST',
-      '/api/auth/sign-up',
-      student,
-    );
+    const requested = await client.request('POST', '/api/auth/sign-up', {
+      ...SIGN_UP_CONTACT,
+      ...student,
+    });
     const email = student.email.trim().toLowerCase();
     const sent = sentSignUpCodes.filter(entry => entry.email === email).at(-1);
     const confirmed = await client.request(
@@ -322,3 +324,11 @@ export const testStudent = (
   password: 'correct-horse-1',
   ...overrides,
 });
+
+// The contact details sign-up asks for, alongside name, email and password
+export const SIGN_UP_CONTACT = {
+  mobile: '+91 98765 43210',
+  state: 'Rajasthan' as IndianState,
+  city: 'Jaipur',
+  pinCode: '302006',
+};

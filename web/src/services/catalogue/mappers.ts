@@ -1,4 +1,10 @@
-import { BATCH_AVAILABILITY } from '@constants/catalogue';
+import {
+  BATCH_ALMOST_FULL_LABEL,
+  BATCH_ALMOST_FULL_SEATS,
+  BATCH_AVAILABILITY,
+  BATCH_AVAILABILITY_COLOR,
+  BATCH_AVAILABILITY_LABEL,
+} from '@constants/catalogue';
 
 import type {
   Batch,
@@ -40,6 +46,24 @@ export const findBatchContext = (
 
 export const isBatchOpen = (batch: Batch) =>
   batch.availability === BATCH_AVAILABILITY.OPEN;
+
+// Open, with BATCH_ALMOST_FULL_SEATS seats left or fewer
+export const isBatchAlmostFull = (batch: Batch) =>
+  isBatchOpen(batch) &&
+  batch.seatsRemaining !== null &&
+  batch.seatsRemaining > 0 &&
+  batch.seatsRemaining <= BATCH_ALMOST_FULL_SEATS;
+
+// The status a batch shows: its availability, or "Almost full" in red
+export const getBatchStatusLabel = (batch: Batch) =>
+  isBatchAlmostFull(batch)
+    ? BATCH_ALMOST_FULL_LABEL
+    : BATCH_AVAILABILITY_LABEL[batch.availability];
+
+export const getBatchStatusColor = (batch: Batch) =>
+  isBatchAlmostFull(batch)
+    ? BATCH_AVAILABILITY_COLOR.FULL
+    : BATCH_AVAILABILITY_COLOR[batch.availability];
 
 // Soonest first; a batch without a date goes last
 export const sortBatchesByStart = (batches: readonly Batch[]): Batch[] =>

@@ -27,6 +27,7 @@ const student = {
   email: 'meera@example.com',
   role: 'STUDENT' as const,
   name: 'Meera Iyer',
+  contact: null,
   student: null,
 };
 
@@ -52,6 +53,12 @@ describe('AccountDialog', () => {
 
     type(within(dialog).getByLabelText('Full name'), 'Meera Iyer');
     type(within(dialog).getByLabelText('Email ID'), 'meera@example.com');
+    type(within(dialog).getByLabelText('Mobile number'), '+91 98765 43210');
+    fireEvent.change(within(dialog).getByLabelText('State'), {
+      target: { value: 'Rajasthan' },
+    });
+    type(within(dialog).getByLabelText('City'), 'Jaipur');
+    type(within(dialog).getByLabelText('PIN code'), '302006');
     type(within(dialog).getByLabelText('Create a password'), 'correct-horse-1');
     await act(async () => {
       fireEvent.click(
@@ -61,6 +68,10 @@ describe('AccountDialog', () => {
     expect(requestSignUp).toHaveBeenCalledWith({
       fullName: 'Meera Iyer',
       email: 'meera@example.com',
+      mobile: '+91 98765 43210',
+      state: 'Rajasthan',
+      city: 'Jaipur',
+      pinCode: '302006',
       password: 'correct-horse-1',
     });
     // Not signed in yet: the dialog asks for the code

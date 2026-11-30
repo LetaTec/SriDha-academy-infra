@@ -90,6 +90,9 @@ type BillingOverrides = Partial<{
   state: 'Maharashtra' | 'Rajasthan';
   billingStateCode: string;
   pinCode: string;
+  // An individual who gave no street address (checkout no longer asks for
+  // one): the payment row holds none
+  withoutStreetAddress: boolean;
 }>;
 
 export type QuotedPayment = {
@@ -157,6 +160,7 @@ export const createQuotedPayment = async (
     userId,
     enrolmentId: null,
     preRegistrationId,
+    testAttemptId: null,
     amountPaise,
     currency: 'INR',
     provider: 'RAZORPAY',
@@ -168,7 +172,9 @@ export const createQuotedPayment = async (
     billingState: state,
     billingCity: options.billing?.billingCity ?? 'Mumbai',
     customerType: 'INDIVIDUAL',
-    addressLine1: '42 Worli Seaface',
+    addressLine1: options.billing?.withoutStreetAddress
+      ? null
+      : '42 Worli Seaface',
     addressLine2: null,
     pinCode,
     billingStateCode,

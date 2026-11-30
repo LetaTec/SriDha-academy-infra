@@ -1,4 +1,4 @@
-// The roster for 15 December 2026 to 14 January 2027: every batch from the
+// The roster for 15 December 2026 to 18 January 2027: every batch from the
 // team's sheet ("SriDha_Time and Topic Roster.xlsx", Sheet1), by topic.
 // A batch is one class (B1), or two sessions on consecutive days (B1/S1 and
 // B1/S2: a two-day lecture). All classes are in studio 1, and the roster
@@ -83,8 +83,8 @@ export const SESSION_ONE_ROSTER: readonly RosterTopic[] = [
     durationMinutes: 90,
     batches: [
       on('2026-12-27', '2026-12-28'),
-      on('2026-12-29', '2026-12-30'),
-      on('2027-01-01', '2027-01-02'),
+      on('2027-01-15', '2027-01-16'),
+      on('2027-01-17', '2027-01-18'),
     ],
   },
   {

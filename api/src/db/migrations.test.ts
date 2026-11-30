@@ -10,6 +10,7 @@ import {
 } from '../test/documentFixtures.js';
 import { insertDocumentFile } from '../test/documentDb.js';
 import { MIGRATIONS } from './migrations.js';
+import { SESSION_ONE_ROSTER } from './sessionOneRoster.js';
 import { TOPIC_LIBRARY } from './topicLibrary.js';
 
 const CARD_FIELDS_MIGRATION = '007_topic_card_fields';
@@ -1104,6 +1105,240 @@ describe('migration 037: document files', () => {
       await assert.rejects(
         insertDocumentFile(db, { invoiceId: fx.invoices.intra.invoiceId }),
         /duplicate key/,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+const ROSTER_QNA_MIGRATION = '031_roster_topic_qna_lesson';
+const QNA_LESSON_TITLE = 'Q&A session';
+const ROSTER_TOPIC_IDS = new Set(
+  SESSION_ONE_ROSTER.map(({ topicId }) => topicId),
+);
+
+describe('Q&A curriculum for roster topics', () => {
+  it('adds one Q&A item to every topic represented in the batch roster', () => {
+    for (const topicId of ROSTER_TOPIC_IDS) {
+      const topic = TOPIC_LIBRARY.find(item => item.id === topicId);
+      assert.ok(topic, `${topicId} exists in the topic library`);
+      assert.equal(
+        topic.lessons.filter(lesson => lesson === QNA_LESSON_TITLE).length,
+        1,
+        topicId,
+      );
+      assert.equal(topic.lessons.at(-1), QNA_LESSON_TITLE, topicId);
+    }
+
+    const topicWithoutRosterBatches = TOPIC_LIBRARY.find(
+      topic => topic.id === 'topic_accounts_gst_class_11',
+    );
+    assert.ok(topicWithoutRosterBatches);
+    assert.ok(!topicWithoutRosterBatches.lessons.includes(QNA_LESSON_TITLE));
+  });
+
+  it('backfills each published roster topic once without changing batch schedules', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await seededWithout(db, ROSTER_QNA_MIGRATION);
+      await db.query('DELETE FROM lessons WHERE title = $1', [
+        QNA_LESSON_TITLE,
+      ]);
+
+      const batchSnapshot = async () =>
+        db.all<Record<string, unknown>>(
+          `SELECT id, topic_id, schedule_label, start_date, start_time,
+                  session_count, session_duration_minutes, status, position
+           FROM batches ORDER BY id`,
+        );
+      const batchesBefore = await batchSnapshot();
+
+      await runOnly(db, ROSTER_QNA_MIGRATION);
+      const migration = MIGRATIONS.find(
+        item => item.id === ROSTER_QNA_MIGRATION,
+      );
+      assert.ok(migration);
+      await db.exec(migration.sql);
+
+      const rows = await db.all<{
+        id: string;
+        topic_id: string;
+        title: string;
+        duration_minutes: number | null;
+        position: number;
+      }>(
+        `SELECT id, topic_id, title, duration_minutes, position
+         FROM lessons WHERE title = $1 ORDER BY topic_id`,
+        [QNA_LESSON_TITLE],
+      );
+      assert.equal(rows.length, ROSTER_TOPIC_IDS.size);
+      assert.deepEqual(
+        new Set(rows.map(row => row.topic_id)),
+        ROSTER_TOPIC_IDS,
+      );
+      for (const row of rows) {
+        assert.equal(row.id, `lesson_${row.topic_id.replace(/^topic_/, '')}_5`);
+        assert.equal(row.duration_minutes, null);
+        assert.equal(row.position, 4);
+      }
+
+      assert.deepEqual(
+        await db.all(
+          `SELECT id, topic_id, schedule_label, start_date, start_time,
+                  session_count, session_duration_minutes, status, position
+           FROM batches ORDER BY id`,
+        ),
+        batchesBefore,
+      );
+      assert.equal(
+        await db.get(
+          `SELECT 1 FROM lessons
+           WHERE topic_id = 'topic_accounts_gst_class_11'
+             AND title = $1`,
+          [QNA_LESSON_TITLE],
+        ),
+        null,
+      );
+
+      await seedCatalogue(db);
+      const seededQnaCount = await db.get<{ count: number }>(
+        `SELECT COUNT(*)::int AS count FROM lessons WHERE title = $1`,
+        [QNA_LESSON_TITLE],
+      );
+      assert.equal(seededQnaCount?.count, ROSTER_TOPIC_IDS.size);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+// Two lines of work added migrations 028 onwards at the same time: main's
+// topic tests, contact details, session history and roster changes, and the
+// production-readiness branch's sign-up codes, payment exceptions, credit
+// notes and documents. They were merged with their ids and SQL unchanged,
+// so the numeric prefix 028 to 032 appears twice. The runner records each
+// migration by its whole id and applies the ones not yet recorded, in list
+// order, so that is safe: but an id must never repeat, and either line's
+// migrations must be able to run first.
+describe('migration list after merging two lines of work', () => {
+  const MAIN_LINE = new Set([
+    '028_topic_test_attempts',
+    '029_account_contact_and_optional_address',
+    '030_auth_session_history',
+    '031_roster_topic_qna_lesson',
+    '032_quadratic_equations_january_batches',
+  ]);
+
+  it('never repeats a migration id', () => {
+    const ids = MIGRATIONS.map(item => item.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  it('keeps every id as "<number>_<name>", in a number order that only repeats 028 to 032', () => {
+    const numbers = MIGRATIONS.map(item => Number(item.id.slice(0, 3)));
+    for (const [index, id] of MIGRATIONS.map(item => item.id).entries()) {
+      assert.match(id, /^\d{3}_[a-z0-9_]+$/, id);
+      if (index > 0) {
+        assert.ok(
+          numbers[index]! >= numbers[index - 1]! - 10,
+          `${id} is not far out of order`,
+        );
+      }
+    }
+    const repeated = numbers.filter(
+      (number, index) => numbers.indexOf(number) !== index,
+    );
+    assert.deepEqual(
+      [...new Set(repeated)].sort(),
+      [28, 29, 30, 31, 32],
+      'only the merged range repeats a prefix',
+    );
+  });
+
+  const schemaOf = async (
+    migrations: readonly (typeof MIGRATIONS)[number][],
+  ) => {
+    const fresh = await openDatabase(':memory:');
+    try {
+      // An unmigrated database: replay `migrations` in the given order
+      await fresh.exec(
+        'CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL)',
+      );
+      for (const migration of migrations) {
+        await fresh.exec(migration.sql);
+        await fresh.query(
+          'INSERT INTO schema_migrations (id, applied_at) VALUES ($1, $2)',
+          [migration.id, new Date().toISOString()],
+        );
+      }
+      const columns = await fresh.all<{ line: string }>(
+        `SELECT table_name || '.' || column_name || ':' || data_type || ':' || is_nullable AS line
+         FROM information_schema.columns WHERE table_schema = 'public'
+         ORDER BY 1`,
+      );
+      const constraints = await fresh.all<{ line: string }>(
+        `SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) AS line
+         FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+         ORDER BY 1`,
+      );
+      return {
+        columns: columns.map(row => row.line),
+        constraints: constraints.map(row => row.line),
+      };
+    } finally {
+      await fresh.close();
+    }
+  };
+
+  it('builds the same schema whichever line runs first', async () => {
+    const mainLast = MIGRATIONS.filter(item => !MAIN_LINE.has(item.id)).concat(
+      MIGRATIONS.filter(item => MAIN_LINE.has(item.id)),
+    );
+    // The numbers up to 027 are shared; "038" depends only on our line
+    const [actual, reordered] = await Promise.all([
+      schemaOf(MIGRATIONS),
+      schemaOf(mainLast),
+    ]);
+    assert.deepEqual(actual.columns, reordered.columns);
+    assert.deepEqual(actual.constraints, reordered.constraints);
+    assert.ok(
+      actual.columns.some(line => line.startsWith('test_attempts.')),
+      'test attempts are there',
+    );
+    assert.ok(
+      actual.columns.some(line => line.startsWith('credit_notes.')),
+      'credit notes are there',
+    );
+  });
+});
+
+describe('migration 038: sign-up requests keep their contact details', () => {
+  it('stores all four details or none, and a PIN code in the 6-digit form', async () => {
+    const db = await openDatabase(':memory:');
+    await runMigrations(db);
+    try {
+      const insert = (id: string, extra: string) =>
+        db.query(
+          `INSERT INTO sign_up_verifications (id, email, created_at, expires_at${extra.split('|')[0]})
+           VALUES ($1, $2, now(), now() + interval '1 hour'${extra.split('|')[1]})`,
+          [id, `${id}@example.com`],
+        );
+      await insert('none', '|');
+      await insert(
+        'all',
+        ", mobile, state, city, pin_code|, '+91 98765 43210', 'Rajasthan', 'Jaipur', '302006'",
+      );
+      await assert.rejects(
+        insert('partial', ", mobile|, '+91 98765 43210'"),
+        /sign_up_verifications_contact_all_or_none/,
+      );
+      await assert.rejects(
+        insert(
+          'badpin',
+          ", mobile, state, city, pin_code|, '+91 98765 43210', 'Rajasthan', 'Jaipur', '12345'",
+        ),
+        /pin_code/,
       );
     } finally {
       await db.close();

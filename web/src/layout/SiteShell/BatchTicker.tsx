@@ -7,7 +7,12 @@ import { Text } from '@components/ui/Text/Text';
 import { TICKER_TEXT } from '@constants/home';
 import { useCatalogue } from '@hooks/useCatalogue';
 import { useCheckout } from '@hooks/useCheckout';
-import { isBatchOpen, listTopics, type Batch } from '@services/catalogue';
+import {
+  isBatchAlmostFull,
+  isBatchOpen,
+  listTopics,
+  type Batch,
+} from '@services/catalogue';
 import { formatDateOnly, formatWallClockTime } from '@utils/date';
 
 import styles from './BatchTicker.module.css';
@@ -32,9 +37,7 @@ const describeBatch = (batch: Batch) =>
           .filter(Boolean)
           .join(', ')
       : batch.scheduleLabel,
-    batch.seatsRemaining !== null
-      ? TICKER_TEXT.seatsLeft(batch.seatsRemaining)
-      : null,
+    isBatchAlmostFull(batch) ? TICKER_TEXT.almostFull : null,
   ]
     .filter(Boolean)
     .join(' · ');

@@ -125,6 +125,7 @@ export const enqueuePaymentConfirmationEmails = async (
     fullName: String(row.billing_name),
     topic: String(row.topic_title),
     batch: row.batch_name === null ? null : String(row.batch_name),
+    ...(row.is_test ? { isTest: true } : {}),
     amount: formatRupees(Number(row.amount_paise)),
     paymentReference: String(row.provider_payment_id ?? row.id),
     topicsUrl: `${params.webOrigin}/topics`,
@@ -136,6 +137,7 @@ export const enqueuePaymentConfirmationEmails = async (
     fullName: payload.fullName,
     topic: payload.topic,
     batch: payload.batch,
+    ...(payload.isTest ? { isTest: true } : {}),
     amount: payload.amount,
     paymentReference: payload.paymentReference,
   };

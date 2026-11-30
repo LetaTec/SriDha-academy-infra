@@ -11,7 +11,6 @@ import {
   listTopicLessons,
   resolveBatchAvailability,
   toBatch,
-  toDateOnly,
   toLesson,
   toTopicSummary,
 } from '../catalogue/catalogue.repository.js';
@@ -35,14 +34,14 @@ const loadEnrolments = async (
   userId: string,
   enrolmentId?: string,
 ): Promise<Enrolment[]> => {
-  const today = toDateOnly(now());
+  const currentTime = now();
   const rows = await listEnrolmentRows(db, userId, enrolmentId ?? null);
 
   return Promise.all(
     rows.map(async row => {
       const [lessons, taken] = await Promise.all([
         listTopicLessons(db, String(row.t_id)),
-        countActiveEnrolmentsForBatch(db, String(row.id), now()),
+        countActiveEnrolmentsForBatch(db, String(row.id), currentTime),
       ]);
 
       return {
@@ -68,7 +67,7 @@ const loadEnrolments = async (
           }),
           lessons: lessons.map(toLesson),
         },
-        batch: toBatch(row, taken, today),
+        batch: toBatch(row, taken, currentTime),
       };
     }),
   );
@@ -110,16 +109,13 @@ export const createEnrolment = async (
       );
     }
 
+    const now = context.now();
     const activeEnrolments = await countActiveEnrolmentsForBatch(
       tx,
       batchId,
-      context.now(),
+      now,
     );
-    const availability = resolveBatchAvailability(
-      batch,
-      activeEnrolments,
-      toDateOnly(context.now()),
-    );
+    const availability = resolveBatchAvailability(batch, activeEnrolments, now);
 
     if (availability === BATCH_AVAILABILITY.full) {
       throw new ApiError(409, ERROR_CODE.batchFull, 'This batch is full', {

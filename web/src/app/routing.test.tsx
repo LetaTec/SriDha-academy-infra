@@ -16,7 +16,14 @@ import { ToastProvider } from '@context/ToastContext';
 import { confirmAdminSignIn, getCurrentSession } from '@services/auth/api';
 import { getCatalogue } from '@services/catalogue/api';
 import { listTeamOrders } from '@services/admin/api';
-import { createCheckout, verifyPayment } from '@services/payments/api';
+import {
+  createCheckout,
+  finishTestAttempt,
+  listTestAttempts,
+  startTestAttempt,
+  verifyPayment,
+} from '@services/payments/api';
+import { readActivePaper, saveActivePaper } from '@hooks/useActivePaper';
 import { payWithRazorpay } from '@services/payments/razorpay';
 import type { PaymentResult } from '@services/payments';
 import { catalogueFixture, openBatch } from '@/test/catalogueFixture';
@@ -33,6 +40,10 @@ vi.mock('@services/auth/api', () => ({
 vi.mock('@services/payments/api', () => ({
   createCheckout: vi.fn(),
   verifyPayment: vi.fn(),
+  listMyBatches: vi.fn().mockResolvedValue([]),
+  listTestAttempts: vi.fn().mockResolvedValue([]),
+  startTestAttempt: vi.fn(),
+  finishTestAttempt: vi.fn(),
 }));
 // Razorpay's own checkout window (an external script) is never loaded
 vi.mock('@services/payments/razorpay', () => ({ payWithRazorpay: vi.fn() }));
@@ -64,6 +75,7 @@ const student = {
   email: 'asha@example.com',
   role: 'STUDENT' as const,
   name: 'Asha Verma',
+  contact: null,
   student: {
     id: '6f0a3c1e-0000-4000-8000-000000000002',
     fullName: 'Asha Verma',
@@ -79,6 +91,7 @@ const superAdmin = {
   email: 'admin@example.com',
   role: 'SUPER_ADMIN' as const,
   name: null,
+  contact: null,
   student: null,
 };
 
@@ -321,7 +334,7 @@ describe('app routing', () => {
         screen.getByRole('textbox', { name: 'Mobile number' }),
         '+91 98765 43210',
       );
-      // Paying needs the state, the city, address, PIN and the terms ticked first
+      // Paying needs the state, the city, PIN and the terms ticked first
       await user.click(screen.getByRole('button', { name: 'Pay ₹129' }));
       expect(
         await screen.findByText('Tick the box to agree before paying'),
@@ -331,17 +344,10 @@ describe('app routing', () => {
       );
       expect(screen.getByText('Enter your city')).toBeInTheDocument();
       expect(
-        screen.getByText('Enter your billing address'),
-      ).toBeInTheDocument();
-      expect(
         screen.getByText('Enter a valid 6-digit PIN code'),
       ).toBeInTheDocument();
       expect(createCheckout).not.toHaveBeenCalled();
 
-      await user.type(
-        screen.getByRole('textbox', { name: 'Billing address' }),
-        '12 Civil Lines',
-      );
       await user.selectOptions(
         screen.getByRole('combobox', { name: 'State' }),
         'Rajasthan',
@@ -363,7 +369,6 @@ describe('app routing', () => {
         fullName: 'Asha Verma',
         email: 'asha@example.com',
         mobile: '+91 98765 43210',
-        addressLine1: '12 Civil Lines',
         state: 'Rajasthan',
         city: 'Jaipur',
         pinCode: '302006',
@@ -435,10 +440,6 @@ describe('app routing', () => {
     await user.type(
       screen.getByRole('textbox', { name: 'Mobile number' }),
       '+91 98765 43210',
-    );
-    await user.type(
-      screen.getByRole('textbox', { name: 'Billing address' }),
-      '12 Civil Lines',
     );
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'State' }),
@@ -801,7 +802,7 @@ describe('app routing', () => {
       expect(
         await screen.findByRole(
           'heading',
-          { level: 1, name: /real past papers/ },
+          { level: 1, name: /test papers/ },
           { timeout: LAZY_PAGE_TIMEOUT_MS },
         ),
       ).toBeInTheDocument();
@@ -820,7 +821,7 @@ describe('app routing', () => {
       // The header names the page after what is on it
       expect(
         within(screen.getByRole('banner')).getAllByRole('link', {
-          name: 'PYQ Test Paper',
+          name: 'Test Paper (Free)',
         })[0],
       ).toHaveAttribute('href', '/ai-test');
       // Real papers, not a feature in the workshop
@@ -831,9 +832,23 @@ describe('app routing', () => {
   );
 
   it(
-    'lists topic tests, ready ones first, and takes a two-hour topic test',
+    'lists topic tests, ready ones first, and takes a paid 45-minute attempt',
     async () => {
       vi.mocked(getCurrentSession).mockResolvedValue(student);
+      const attempt = {
+        id: 'attempt_1',
+        topicId: 'topic_physics_ray_optics_class_12',
+        status: 'CONFIRMED' as const,
+        startedAt: null,
+        endsAt: null,
+      };
+      vi.mocked(listTestAttempts).mockResolvedValue([attempt]);
+      vi.mocked(startTestAttempt).mockImplementation(async () => ({
+        ...attempt,
+        startedAt: new Date().toISOString(),
+        endsAt: new Date(Date.now() + 45 * 60 * 1000).toISOString(),
+      }));
+      vi.mocked(finishTestAttempt).mockResolvedValue(attempt);
       const user = userEvent.setup();
       // Old model paper links land on the topic tests
       const router = renderApp('/model-paper');
@@ -876,8 +891,11 @@ describe('app routing', () => {
       expect(router.state.location.pathname).toBe(
         '/topic-tests/topic_physics_ray_optics_class_12',
       );
-      // The clock waits for the student
+      // The clock waits for the student, who has a paid attempt
       expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+      expect(
+        await screen.findByText(/Your attempt is paid and ready/),
+      ).toBeInTheDocument();
 
       // Awaited act: the questions are their own download
       await act(async () => {
@@ -885,6 +903,7 @@ describe('app routing', () => {
           screen.getByRole('button', { name: 'Start the test' }),
         );
       });
+      expect(startTestAttempt).toHaveBeenCalledWith('attempt_1');
       const paper = screen.getByRole('region', { name: 'Topic test paper' });
       // Questions download separately from the page
       expect(
@@ -894,7 +913,9 @@ describe('app routing', () => {
           { timeout: LAZY_PAGE_TIMEOUT_MS },
         ),
       ).toHaveLength(20);
-      expect(within(paper).getByText(/^Time left (2:00:00|1:59:5\d)$/));
+      expect(within(paper).getByRole('timer')).toHaveTextContent(
+        /Time left\s*(45:00|44:5\d)/,
+      );
 
       // Once marked, every question says why its answer is right
       await user.click(within(paper).getAllByRole('radio')[0]);
@@ -902,9 +923,73 @@ describe('app routing', () => {
         within(paper).getByRole('button', { name: 'Submit answers' }),
       );
       expect(within(paper).getAllByText(/^Why: /)).toHaveLength(20);
+      // The attempt is used up; another one is bought
+      expect(finishTestAttempt).toHaveBeenCalledWith('attempt_1');
+      expect(
+        within(paper).getByRole('link', { name: /Take it again for ₹5/ }),
+      ).toHaveAttribute(
+        'href',
+        '/checkout?test=topic_physics_ray_optics_class_12',
+      );
     },
     JOURNEY_TEST_TIMEOUT_MS,
   );
+
+  it('sends a student without a paid attempt to pay ₹5 for one', async () => {
+    vi.mocked(getCurrentSession).mockResolvedValue(student);
+    vi.mocked(listTestAttempts).mockResolvedValue([]);
+    renderApp('/topic-tests/topic_physics_ray_optics_class_12');
+
+    expect(
+      await screen.findByRole(
+        'link',
+        { name: /Pay ₹5 to take the test/ },
+        { timeout: LAZY_PAGE_TIMEOUT_MS },
+      ),
+    ).toHaveAttribute(
+      'href',
+      '/checkout?test=topic_physics_ray_optics_class_12',
+    );
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+  });
+
+  it('opens the test paper named in the address, e.g. from the continue card', async () => {
+    vi.mocked(getCurrentSession).mockResolvedValue(student);
+    renderApp('/ai-test?track=class12&subject=physics');
+
+    const paper = await screen.findByRole(
+      'region',
+      { name: 'Sample test paper' },
+      { timeout: LAZY_PAGE_TIMEOUT_MS },
+    );
+    expect(
+      within(paper).getByText('Physics', { selector: 'span' }),
+    ).toBeInTheDocument();
+    expect(
+      within(paper).getByRole('button', { name: 'Physics', pressed: true }),
+    ).toBeInTheDocument();
+  });
+
+  it('puts away a kept topic paper the page cannot open', async () => {
+    vi.mocked(getCurrentSession).mockResolvedValue(student);
+    vi.mocked(listTestAttempts).mockResolvedValue([]);
+    // A free paper from before topic tests were paid
+    saveActivePaper({
+      key: 'topic:topic_physics_ray_optics_class_12',
+      title: 'Ray optics · Class 12',
+      href: '/topic-tests/topic_physics_ray_optics_class_12',
+      endsAt: Date.now() - 1000,
+      answers: {},
+    });
+    renderApp('/topic-tests/topic_physics_ray_optics_class_12');
+
+    await screen.findByRole(
+      'link',
+      { name: /Pay ₹5 to take the test/ },
+      { timeout: LAZY_PAGE_TIMEOUT_MS },
+    );
+    await waitFor(() => expect(readActivePaper()).toBeNull());
+  });
 
   it('says when a topic’s test is not ready yet', async () => {
     vi.mocked(getCurrentSession).mockResolvedValue(student);

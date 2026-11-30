@@ -52,7 +52,8 @@ describe('catalogue and enrolments', () => {
           item.id === 'topic_accountancy_rectification_of_errors_class_11',
       );
     assert.equal(topic.title, 'Learn Rectification of errors for Class 11');
-    assert.equal(topic.lessons.length, 4);
+    assert.equal(topic.lessons.length, 5);
+    assert.equal(topic.lessons.at(-1).title, 'Q&A session');
     assert.deepEqual(topic.price, {
       amountPaise: 12900,
       currency: 'INR',
@@ -102,7 +103,8 @@ describe('catalogue and enrolments', () => {
     assert.equal(enrolment.status, 'PENDING_PAYMENT');
     assert.equal(enrolment.batch.id, NOVEMBER_BATCH);
     assert.equal(enrolment.batch.seatsRemaining, 299);
-    assert.equal(enrolment.topic.lessons.length, 4);
+    assert.equal(enrolment.topic.lessons.length, 5);
+    assert.equal(enrolment.topic.lessons.at(-1).title, 'Q&A session');
 
     const row = await server.db.get<{ user_id: string }>(
       'SELECT user_id FROM enrolments WHERE id = $1',
@@ -200,6 +202,48 @@ describe('catalogue and enrolments', () => {
       await server.db.query('UPDATE batches SET capacity = 300 WHERE id = $1', [
         NOVEMBER_BATCH,
       ]);
+    }
+  });
+
+  it('closes registration at the batch start time in India', async () => {
+    const original = await server.db.get<{
+      start_date: string;
+      start_time: string;
+    }>('SELECT start_date, start_time FROM batches WHERE id = $1', [
+      DECEMBER_BATCH,
+    ]);
+    const originalNow = server.clock.now;
+    await server.db.query(
+      "UPDATE batches SET start_date = '2026-10-10', start_time = '10:00' WHERE id = $1",
+      [DECEMBER_BATCH],
+    );
+
+    const availabilityAt = async (moment: string) => {
+      server.clock.now = () => new Date(moment);
+      const response = await otherStudent.request('GET', '/api/catalogue');
+      return response.body.subjects
+        .flatMap((subject: { chapters: { topics: unknown[] }[] }) =>
+          subject.chapters.flatMap(chapter => chapter.topics),
+        )
+        .flatMap((topic: { batches: { id: string }[] }) => topic.batches)
+        .find((item: { id: string }) => item.id === DECEMBER_BATCH)
+        .availability;
+    };
+
+    try {
+      // 10:00 IST is 04:30 UTC: open a second before, closed from then on
+      assert.equal(await availabilityAt('2026-10-10T04:29:59Z'), 'OPEN');
+      assert.equal(await availabilityAt('2026-10-10T04:30:00Z'), 'CLOSED');
+
+      const response = await checkout(otherStudent, DECEMBER_BATCH);
+      assert.equal(response.status, 409);
+      assert.equal(response.body.details.availability, 'CLOSED');
+    } finally {
+      server.clock.now = originalNow;
+      await server.db.query(
+        'UPDATE batches SET start_date = $2, start_time = $3 WHERE id = $1',
+        [DECEMBER_BATCH, original?.start_date, original?.start_time],
+      );
     }
   });
 

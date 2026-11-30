@@ -5,12 +5,13 @@ import { Button } from '@components/ui/Button/Button';
 import { KeyValueList } from '@components/ui/KeyValueList/KeyValueList';
 import { StatusDot } from '@components/ui/StatusDot/StatusDot';
 import { Text } from '@components/ui/Text/Text';
+import { CATALOGUE_TEXT } from '@constants/catalogue';
 import {
-  BATCH_AVAILABILITY_COLOR,
-  BATCH_AVAILABILITY_LABEL,
-  CATALOGUE_TEXT,
-} from '@constants/catalogue';
-import { isBatchOpen, type Batch } from '@services/catalogue';
+  isBatchOpen,
+  type Batch,
+  getBatchStatusColor,
+  getBatchStatusLabel,
+} from '@services/catalogue';
 
 import { getBatchDetailItems } from '../batchDetails';
 import styles from './BatchOption.module.css';
@@ -39,8 +40,8 @@ export const BatchOption = ({ batch, onSelect }: BatchOptionProps) => {
         </div>
         <span id={statusId}>
           <StatusDot
-            color={BATCH_AVAILABILITY_COLOR[batch.availability]}
-            label={BATCH_AVAILABILITY_LABEL[batch.availability]}
+            color={getBatchStatusColor(batch)}
+            label={getBatchStatusLabel(batch)}
           />
         </span>
       </div>

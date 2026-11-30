@@ -8,10 +8,10 @@ import {
   BATCH_AVAILABILITY,
   countActiveEnrolmentsForBatch,
   resolveBatchAvailability,
-  toDateOnly,
 } from '../catalogue/catalogue.repository.js';
 import { setEnrolmentStatus } from '../enrolments/enrolments.repository.js';
 import { ENROLMENT_STATUS } from '../enrolments/enrolments.service.js';
+import { setTestAttemptStatus } from '../test-attempts/testAttempts.repository.js';
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import { enqueuePaymentConfirmationEmails } from '../outbox/outbox.service.js';
 import {
@@ -25,6 +25,7 @@ import {
   insertPaymentEvent,
   countUnmatchedRefundEvents,
   findSeatOfPayment,
+  findTestAttemptOfPayment,
   insertPaymentException,
   sumPaymentRefunds,
   lockSeatForCapture,
@@ -180,6 +181,50 @@ const recordRefundException = async (
   });
 };
 
+// Owner decision (PR #52 merge): a paid topic test is a single-use product
+// with no batch and nothing attended, so a refund that Razorpay has
+// PROCESSED ends the student's access at once and without staff: the
+// attempt becomes CANCELLED, in the same transaction that recorded the
+// refund. PENDING and FAILED refunds never revoke (they may still fail, or
+// never moved money). Any processed amount above zero revokes; the owner
+// can tighten this to full refunds only.
+const revokeTestAccessAfterRefund = async (
+  tx: DatabaseClient,
+  paymentId: string,
+  timestamp: string,
+) => {
+  const attempt = await findTestAttemptOfPayment(tx, paymentId);
+  if (
+    !attempt ||
+    attempt.payment_status !== PAYMENT_STATUS.paid ||
+    attempt.status !== ENROLMENT_STATUS.confirmed
+  ) {
+    return false;
+  }
+  const refunds = await sumPaymentRefunds(tx, paymentId);
+  if (refunds.processed <= 0) return false;
+  await setTestAttemptStatus(
+    tx,
+    String(attempt.id),
+    ENROLMENT_STATUS.cancelled,
+    timestamp,
+  );
+  await recordAudit(tx, {
+    actor: null,
+    action: AUDIT_ACTION.testAccessRevoked,
+    entityType: 'test_attempt',
+    entityId: String(attempt.id),
+    details: {
+      paymentId,
+      processedRefundsPaise: refunds.processed,
+      amountPaise: Number(attempt.amount_paise),
+    },
+    at: new Date(timestamp),
+  });
+  logger.info('payments.test_access_revoked_after_refund', { paymentId });
+  return true;
+};
+
 // Owner decision: a confirmed seat whose payment has been refunded is never
 // revoked automatically (the student may have attended). It becomes a payment
 // exception for staff to decide, once per payment and kind:
@@ -197,6 +242,7 @@ export const flagRefundAfterConfirmedSeat = async (
   timestamp: string,
 ) => {
   await findPaymentByIdForUpdate(tx, paymentId);
+  if (await revokeTestAccessAfterRefund(tx, paymentId, timestamp)) return true;
   const seat = await findSeatOfPayment(tx, paymentId);
   if (
     !seat ||
@@ -567,20 +613,30 @@ const confirmSeat = async (
   tx: DatabaseClient,
   payment: Row,
   timestamp: string,
-) =>
-  payment.enrolment_id !== null
-    ? setEnrolmentStatus(
-        tx,
-        String(payment.enrolment_id),
-        ENROLMENT_STATUS.confirmed,
-        timestamp,
-      )
-    : setPreRegistrationStatus(
-        tx,
-        String(payment.pre_registration_id),
-        ENROLMENT_STATUS.confirmed,
-        timestamp,
-      );
+) => {
+  if (payment.enrolment_id !== null) {
+    await setEnrolmentStatus(
+      tx,
+      String(payment.enrolment_id),
+      ENROLMENT_STATUS.confirmed,
+      timestamp,
+    );
+  } else if (payment.pre_registration_id !== null) {
+    await setPreRegistrationStatus(
+      tx,
+      String(payment.pre_registration_id),
+      ENROLMENT_STATUS.confirmed,
+      timestamp,
+    );
+  } else {
+    await setTestAttemptStatus(
+      tx,
+      String(payment.test_attempt_id),
+      ENROLMENT_STATUS.confirmed,
+      timestamp,
+    );
+  }
+};
 
 const mismatchOf = (payment: Row, event: PaymentEvent) => {
   if (
@@ -685,6 +741,10 @@ const applyTransition = async (
       payment.pre_registration_id === null
         ? null
         : String(payment.pre_registration_id),
+    testAttemptId:
+      payment.test_attempt_id === null || payment.test_attempt_id === undefined
+        ? null
+        : String(payment.test_attempt_id),
   });
   const providerPaymentId = String(
     event.providerPaymentId ?? payment.provider_payment_id ?? '',
@@ -718,6 +778,7 @@ const applyTransition = async (
     await recordException(PAYMENT_EXCEPTION_KIND.capturedForConfirmedSeat, {
       enrolmentId,
       preRegistrationId: payment.pre_registration_id ?? null,
+      testAttemptId: payment.test_attempt_id ?? null,
       amountPaise: Number(payment.amount_paise),
     });
     logger.error('payments.capture_for_confirmed_seat', {
@@ -750,6 +811,7 @@ const applyTransition = async (
     await recordException(PAYMENT_EXCEPTION_KIND.capturedThenRefunded, {
       enrolmentId,
       preRegistrationId: payment.pre_registration_id ?? null,
+      testAttemptId: payment.test_attempt_id ?? null,
       amountPaise,
       providerRefundedPaise: event.providerAmountRefundedPaise ?? null,
       refundsOnRecordPaise: refundsOnRecord.active,
@@ -778,11 +840,7 @@ const applyTransition = async (
         )
       : 0;
     const availability = seat.batch
-      ? resolveBatchAvailability(
-          seat.batch,
-          taken,
-          toDateOnly(new Date(timestamp)),
-        )
+      ? resolveBatchAvailability(seat.batch, taken, new Date(timestamp))
       : BATCH_AVAILABILITY.inactive;
     if (availability !== BATCH_AVAILABILITY.open) {
       const isFull = availability === BATCH_AVAILABILITY.full;

@@ -4,6 +4,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import {
   startTestServer,
   TEST_SUPER_ADMIN_EMAIL,
+  SIGN_UP_CONTACT,
 } from '../../test/testServer.js';
 
 // Sign-up proves the email before any account, password or session exists.
@@ -39,6 +40,7 @@ describe('student sign-up with an emailed code', () => {
       fullName,
       email,
       password: PASSWORD,
+      ...SIGN_UP_CONTACT,
     });
 
   const latestCode = (email: string) =>
@@ -82,6 +84,7 @@ describe('student sign-up with an emailed code', () => {
       fullName: '  Meera Iyer ',
       email: 'Meera@Example.com',
       password: PASSWORD,
+      ...SIGN_UP_CONTACT,
     });
 
     assert.equal(requested.status, 202);
@@ -137,6 +140,7 @@ describe('student sign-up with an emailed code', () => {
       fullName: 'Not The Buyer',
       email: 'buyer.takeover@example.com',
       password: 'attacker-pass-9',
+      ...SIGN_UP_CONTACT,
     });
     assert.equal(requested.status, 202);
     assert.equal(requested.setCookie, null);
@@ -178,12 +182,14 @@ describe('student sign-up with an emailed code', () => {
       fullName: 'Attacker',
       email: 'buyer.hijack@example.com',
       password: 'attacker-pass-123',
+      ...SIGN_UP_CONTACT,
     });
     nowMs += 20 * 1000;
     await server.createClient().request('POST', '/api/auth/sign-up', {
       fullName: 'Ravi Kumar',
       email: 'buyer.hijack@example.com',
       password: 'victim-pass-456',
+      ...SIGN_UP_CONTACT,
     });
     const code = String(latestCode('buyer.hijack@example.com'));
 
@@ -211,6 +217,7 @@ describe('student sign-up with an emailed code', () => {
       fullName: 'Ravi Kumar',
       email: 'buyer.hijack@example.com',
       password: 'victim-pass-456',
+      ...SIGN_UP_CONTACT,
     });
     const ownCode = String(latestCode('buyer.hijack@example.com'));
     const claimed = await confirm(
@@ -496,6 +503,7 @@ describe('student sign-up with an emailed code', () => {
         fullName: 'A',
         email: 'not-an-email',
         password: 'short',
+        ...SIGN_UP_CONTACT,
       });
     assert.equal(response.status, 400);
     assert.equal(response.body.code, 'REQUEST_VALIDATION_FAILED');
@@ -512,6 +520,7 @@ describe('student sign-up with an emailed code', () => {
         fullName: 'Asha Verma',
         email: 'asha.extra@example.com',
         password: PASSWORD,
+        ...SIGN_UP_CONTACT,
         role: 'SUPER_ADMIN',
       });
     assert.equal(extra.status, 400);
@@ -546,6 +555,7 @@ describe('sign-up without email', () => {
           fullName: 'Meera Iyer',
           email: 'nomail@example.com',
           password: PASSWORD,
+          ...SIGN_UP_CONTACT,
         });
       assert.equal(response.status, 503);
       assert.equal(response.body.code, 'SIGN_UP_UNAVAILABLE');
@@ -587,6 +597,7 @@ describe('sign-up rate limits', () => {
             fullName: 'Limited Student',
             email: `limited${attempt}@example.com`,
             password: PASSWORD,
+            ...SIGN_UP_CONTACT,
           });
         requestStatuses.push(response.status);
       }

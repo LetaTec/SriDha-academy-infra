@@ -73,7 +73,8 @@ describe('December–January roster', () => {
     const quadratic = seededTopics.find(
       topic => topic.id === 'topic_mathematics_quadratic_equations_class_10',
     )!;
-    assert.equal(quadratic.batches[2].scheduleLabel, '1st & 2nd January');
+    assert.equal(quadratic.batches[1].scheduleLabel, '15th & 16th January');
+    assert.equal(quadratic.batches[2].scheduleLabel, '17th & 18th January');
     assert.ok(
       seededTopics
         .flatMap(topic => topic.batches)

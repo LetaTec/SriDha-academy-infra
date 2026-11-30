@@ -13,6 +13,7 @@ import {
   postgresSuite,
   postgresUrl,
 } from '../../test/postgres.js';
+import { SIGN_UP_CONTACT } from '../../test/testServer.js';
 import {
   confirmPasswordReset,
   confirmSignUp,
@@ -66,6 +67,7 @@ describe(
         fullName: 'Meera Iyer',
         email,
         password: PASSWORD,
+        ...SIGN_UP_CONTACT,
       });
       // The code is sent without waiting for the provider
       await new Promise(resolve => setImmediate(resolve));
@@ -236,6 +238,7 @@ describe(
               fullName: 'Meera Iyer',
               email,
               password: PASSWORD,
+              ...SIGN_UP_CONTACT,
             }),
           ),
         );

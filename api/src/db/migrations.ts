@@ -5,6 +5,15 @@ export type Migration = {
 
 // Append new migrations to the end of this list. Never edit a migration that
 // has already been applied to a shared database — add a new one instead.
+//
+// Numbers 028 to 032 appear twice, on purpose. Main's topic-test, contact,
+// session-history and roster migrations and the production-readiness
+// branch's sign-up, payment-exception, credit-note and document migrations
+// were written at the same time and merged (PR #52) with their ids and SQL
+// unchanged, because a database that has already applied either set records
+// them by id. The runner applies whichever ids a database lacks, in list
+// order; ids must stay unique (migrations.test.ts checks it, and that either
+// set can run first). Do not renumber. See DEC-041.
 export const MIGRATIONS: readonly Migration[] = [
   {
     id: '001_initial_schema',
@@ -1544,6 +1553,162 @@ export const MIGRATIONS: readonly Migration[] = [
     `,
   },
   {
+    // Paid topic tests. A student buys one attempt at a topic's test like a
+    // seat: the payment is for exactly one of a batch seat, a
+    // pre-registration or a test attempt. Starting an attempt fixes when it
+    // ends. Which topics have a test, and its price, live in
+    // db/topicTests.ts. To reverse (no attempt may have been sold):
+    //   ALTER TABLE payments DROP CONSTRAINT payments_one_purchase,
+    //     DROP COLUMN test_attempt_id,
+    //     ADD CHECK ((enrolment_id IS NULL) <> (pre_registration_id IS NULL));
+    //   DROP TABLE test_attempts;
+    id: '028_topic_test_attempts',
+    sql: `
+      CREATE TABLE test_attempts (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        topic_id TEXT NOT NULL REFERENCES topics (id) ON DELETE RESTRICT,
+        status TEXT NOT NULL
+          CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'CANCELLED')),
+        started_at TIMESTAMPTZ,
+        ends_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL,
+        CHECK ((started_at IS NULL) = (ends_at IS NULL))
+      );
+      CREATE INDEX test_attempts_user_topic_idx
+        ON test_attempts (user_id, topic_id);
+
+      ALTER TABLE payments
+        ADD COLUMN test_attempt_id TEXT
+          REFERENCES test_attempts (id) ON DELETE RESTRICT;
+      CREATE INDEX payments_test_attempt_id_idx ON payments (test_attempt_id);
+
+      DO $$
+      DECLARE purchase_check TEXT;
+      BEGIN
+        SELECT conname INTO purchase_check FROM pg_constraint
+        WHERE conrelid = 'payments'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%enrolment_id IS NULL%pre_registration_id IS NULL%';
+        IF purchase_check IS NOT NULL THEN
+          EXECUTE format('ALTER TABLE payments DROP CONSTRAINT %I', purchase_check);
+        END IF;
+      END $$;
+      ALTER TABLE payments ADD CONSTRAINT payments_one_purchase
+        CHECK (num_nonnulls(enrolment_id, pre_registration_id, test_attempt_id) = 1);
+    `,
+  },
+  {
+    // An account keeps the student's contact details from sign-up (mobile,
+    // state, city, PIN code), so checkout can fill them in. An individual's
+    // payment no longer needs a billing address: only a business's tax
+    // invoice does. To reverse (only once no individual payment lacks an
+    // address): restore payments_billing_complete from 015 and
+    //   ALTER TABLE users DROP COLUMN mobile, DROP COLUMN state,
+    //     DROP COLUMN city, DROP COLUMN pin_code;
+    id: '029_account_contact_and_optional_address',
+    sql: `
+      ALTER TABLE users ADD COLUMN mobile TEXT;
+      ALTER TABLE users ADD COLUMN state TEXT;
+      ALTER TABLE users ADD COLUMN city TEXT;
+      ALTER TABLE users
+        ADD COLUMN pin_code TEXT CHECK (pin_code ~ '^[1-9][0-9]{5}$');
+
+      ALTER TABLE payments DROP CONSTRAINT payments_billing_complete;
+      ALTER TABLE payments ADD CONSTRAINT payments_billing_complete CHECK (
+        customer_type IS NULL
+        OR (
+          pin_code IS NOT NULL AND billing_state_code IS NOT NULL
+          AND (
+            (customer_type = 'INDIVIDUAL'
+              AND gstin IS NULL AND business_legal_name IS NULL
+              AND purchase_order_reference IS NULL)
+            OR (customer_type = 'BUSINESS'
+              AND address_line1 IS NOT NULL
+              AND gstin IS NOT NULL AND business_legal_name IS NOT NULL
+              AND gstin_state_code IS NOT NULL AND gstin_check IS NOT NULL)
+          )
+        )
+      );
+    `,
+  },
+  {
+    // Keep successful session starts so today's logins remain visible after
+    // a user signs out. Existing live sessions are included once.
+    // To undo:
+    //   DROP TABLE auth_session_history;
+    id: '030_auth_session_history',
+    sql: `
+      CREATE TABLE auth_session_history (
+        session_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+        started_at TIMESTAMPTZ NOT NULL
+      );
+
+      CREATE INDEX auth_session_history_started_at_idx
+        ON auth_session_history (started_at DESC);
+
+      INSERT INTO auth_session_history
+        (session_id, user_id, started_at)
+      SELECT id, user_id, created_at FROM sessions
+      ON CONFLICT (session_id) DO NOTHING;
+    `,
+  },
+  {
+    id: '031_roster_topic_qna_lesson',
+    sql: `
+      WITH published_topics AS (
+        SELECT DISTINCT t.id AS topic_id
+        FROM topics t
+        JOIN chapters c ON c.id = t.chapter_id
+        JOIN subjects s ON s.id = c.subject_id
+        JOIN batches b ON b.topic_id = t.id
+        WHERE s.status = 'AVAILABLE'
+          AND b.status IN ('OPEN', 'UPCOMING')
+      ),
+      lesson_positions AS (
+        SELECT topic_id, COUNT(*) AS lesson_count,
+               COALESCE(MAX(position), -1) + 1 AS next_position
+        FROM lessons
+        GROUP BY topic_id
+      )
+      INSERT INTO lessons (id, topic_id, title, duration_minutes, position)
+      SELECT
+        'lesson_' || SUBSTRING(published_topics.topic_id FROM 7) || '_' ||
+          (COALESCE(lesson_positions.lesson_count, 0) + 1)::TEXT,
+        published_topics.topic_id,
+        'Q&A session',
+        NULL,
+        COALESCE(lesson_positions.next_position, 0)
+      FROM published_topics
+      LEFT JOIN lesson_positions
+        ON lesson_positions.topic_id = published_topics.topic_id
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM lessons existing
+        WHERE existing.topic_id = published_topics.topic_id
+          AND existing.title = 'Q&A session'
+      );
+    `,
+  },
+  {
+    // The roster's new dates for Quadratic Equations (Class 10): batch 2
+    // moves from 29-30 December to 15-16 January 2027, and batch 3 from
+    // 1-2 January to 17-18 January 2027. Nobody had booked either. (GST is
+    // retired in code, db/retiredTopics.ts, so its old orders keep their
+    // topic.) To reverse, set the old dates and labels back.
+    id: '032_quadratic_equations_january_batches',
+    sql: `
+      UPDATE batches
+      SET start_date = '2027-01-15', schedule_label = '15th & 16th January'
+      WHERE id = 'batch_mathematics_quadratic_equations_class_10_b2';
+
+      UPDATE batches
+      SET start_date = '2027-01-17', schedule_label = '17th & 18th January'
+      WHERE id = 'batch_mathematics_quadratic_equations_class_10_b3';
+    `,
+  },
+  {
     // Sign-up proves the email first. Each sign-up request is one row: a
     // pending sign-up (the name, the scrypt hash of the chosen password and
     // a salted hash of the emailed 6-digit code), or, for an email that
@@ -2123,6 +2288,34 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE TRIGGER trg_document_files_no_truncate
       BEFORE TRUNCATE ON document_files
       FOR EACH STATEMENT EXECUTE FUNCTION prevent_financial_truncate();
+    `,
+  },
+  {
+    // Added while merging main into chore/production-readiness. Main's
+    // sign-up asks for mobile, state, city and PIN code; ours keeps the
+    // emailed code, so a pending sign-up must remember those four until the
+    // code is confirmed. To undo:
+    //   ALTER TABLE sign_up_verifications
+    //     DROP CONSTRAINT sign_up_verifications_contact_all_or_none,
+    //     DROP COLUMN mobile, DROP COLUMN state, DROP COLUMN city,
+    //     DROP COLUMN pin_code;
+    //   DELETE FROM schema_migrations WHERE id = '038_sign_up_verification_contact';
+    id: '038_sign_up_verification_contact',
+    sql: `
+      ALTER TABLE sign_up_verifications
+        ADD COLUMN mobile TEXT,
+        ADD COLUMN state TEXT,
+        ADD COLUMN city TEXT,
+        ADD COLUMN pin_code TEXT CHECK (pin_code ~ '^[1-9][0-9]{5}$');
+
+      -- All four or none. A request made before this migration (none exist
+      -- outside development) has none and cannot be confirmed: the student
+      -- asks for a new code.
+      ALTER TABLE sign_up_verifications
+        ADD CONSTRAINT sign_up_verifications_contact_all_or_none CHECK (
+          (mobile IS NULL AND state IS NULL AND city IS NULL AND pin_code IS NULL)
+          OR (mobile IS NOT NULL AND state IS NOT NULL AND city IS NOT NULL AND pin_code IS NOT NULL)
+        );
     `,
   },
 ];

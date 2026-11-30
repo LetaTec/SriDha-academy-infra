@@ -27,7 +27,6 @@ import {
   countActiveEnrolmentsForBatch,
   lockBatchRow,
   resolveBatchAvailability,
-  toDateOnly,
 } from '../catalogue/catalogue.repository.js';
 import type { PaymentGateway } from '../payments/gateway.js';
 import { syncPaymentRefundsFromGateway } from '../payments/payments.providerRefunds.js';
@@ -379,7 +378,7 @@ export const resolvePaymentException = async (
       // The same rule as checkout and capture: open, not started, and room
       // for this seat among everyone else's
       const availability = batch
-        ? resolveBatchAvailability(batch, taken, toDateOnly(now))
+        ? resolveBatchAvailability(batch, taken, now)
         : BATCH_AVAILABILITY.inactive;
       if (availability === BATCH_AVAILABILITY.full) {
         throw invalidResolution(

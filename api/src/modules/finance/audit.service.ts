@@ -26,6 +26,8 @@ export const AUDIT_ACTION = {
   reconciliationQuarantined: 'RECONCILIATION_QUARANTINED',
   // Staff asked for a quarantined payment's refunds to be read again now
   reconciliationRetryRequested: 'RECONCILIATION_RETRY_REQUESTED',
+  // A processed refund ended a student's access to a paid topic test
+  testAccessRevoked: 'TEST_ACCESS_REVOKED',
   // A credit note issued for a processed refund of an invoiced payment
   creditNoteIssued: 'CREDIT_NOTE_ISSUED',
 } as const;

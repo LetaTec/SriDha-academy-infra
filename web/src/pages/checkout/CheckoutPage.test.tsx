@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { QUERY_KEY } from '@/app/queryClient';
+import { AuthProvider } from '@context/AuthContext';
+import { ToastProvider } from '@context/ToastContext';
+import { getCurrentSession } from '@services/auth/api';
 import { getCatalogue } from '@services/catalogue/api';
 import { createCheckout } from '@services/payments/api';
 import { catalogueFixture, openBatch } from '@/test/catalogueFixture';
@@ -17,6 +20,36 @@ vi.mock('@services/payments/api', () => ({
   verifyPayment: vi.fn(),
 }));
 vi.mock('@services/payments/razorpay', () => ({ payWithRazorpay: vi.fn() }));
+vi.mock('@services/auth/api', () => ({
+  getCurrentSession: vi.fn(),
+  logoutStudent: vi.fn(),
+  signInStudent: vi.fn(),
+  requestSignUp: vi.fn(),
+  confirmSignUp: vi.fn(),
+}));
+
+const signedInStudent = {
+  id: 'user_1',
+  email: 'meera@example.com',
+  role: 'STUDENT' as const,
+  name: 'Meera Iyer',
+  contact: {
+    mobile: '+91 98765 43210',
+    state: 'Karnataka' as const,
+    city: 'Bengaluru',
+    pinCode: '560001',
+  },
+  student: null,
+};
+
+const signedOut = () =>
+  Object.assign(new Error('Unauthorized'), {
+    isAxiosError: true,
+    response: {
+      status: 401,
+      data: { message: 'Sign in', code: 'UNAUTHENTICATED', details: null },
+    },
+  });
 
 const GST_TOPIC_ID = 'topic_accounts_gst_class_11';
 const RAJASTHAN_GSTIN = '08AAGCL9166P1ZL';
@@ -39,13 +72,18 @@ const renderCheckout = (path = `/checkout?topic=${GST_TOPIC_ID}`) => {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 };
 
 describe('CheckoutPage — B2C & B2B Billing', () => {
   beforeEach(() => {
+    vi.mocked(getCurrentSession).mockRejectedValue(signedOut());
     vi.mocked(getCatalogue).mockResolvedValue(catalogueFixture);
     vi.mocked(createCheckout).mockResolvedValue({
       paymentId: 'pay_test_123',
@@ -105,10 +143,10 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
       screen.getByRole('textbox', { name: /Mobile number/i }),
       '+91 98765 43210',
     );
-    await user.type(
-      screen.getByRole('textbox', { name: /Billing address/i }),
-      '12 Civil Lines',
-    );
+    // No street address for an individual
+    expect(
+      screen.queryByRole('textbox', { name: /Billing address/i }),
+    ).not.toBeInTheDocument();
     await user.selectOptions(
       screen.getByRole('combobox', { name: /State/i }),
       'Rajasthan',
@@ -118,6 +156,10 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
       screen.getByRole('textbox', { name: /PIN code/i }),
       '302006',
     );
+    // A seat is paid for as a guest: no password and no account here
+    expect(
+      screen.queryByLabelText(/Create a password/i),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: /I agree to the/i }));
 
     await user.click(screen.getByRole('button', { name: /Pay ₹129/i }));
@@ -130,12 +172,82 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
         fullName: 'Asha Verma',
         email: 'asha@example.com',
         mobile: '+91 98765 43210',
-        addressLine1: '12 Civil Lines',
         state: 'Rajasthan',
         city: 'Jaipur',
         pinCode: '302006',
       });
     });
+  });
+
+  it('sells a signed-in student one ₹5 attempt at a topic test, with no teacher or batch', async () => {
+    vi.mocked(getCurrentSession).mockResolvedValue(signedInStudent);
+    const user = userEvent.setup();
+    renderCheckout(`/checkout?test=${GST_TOPIC_ID}`);
+
+    await screen.findByRole('heading', { name: /Review your/ });
+    expect(await screen.findByText('Topic test')).toBeInTheDocument();
+    expect(screen.getByText('Test fee')).toBeInTheDocument();
+    expect(screen.getByText('45 minutes')).toBeInTheDocument();
+    expect(screen.queryByText(/Your tutor/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose your batch/i)).not.toBeInTheDocument();
+
+    // Every detail comes from the account; no password is asked for
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /Full name/i })).toHaveValue(
+        'Meera Iyer',
+      ),
+    );
+    expect(screen.getByRole('textbox', { name: /Email ID/i })).toHaveValue(
+      'meera@example.com',
+    );
+    expect(screen.getByRole('textbox', { name: /Mobile number/i })).toHaveValue(
+      '+91 98765 43210',
+    );
+    expect(screen.getByRole('combobox', { name: /State/i })).toHaveValue(
+      'Karnataka',
+    );
+    expect(screen.getByRole('textbox', { name: /City/i })).toHaveValue(
+      'Bengaluru',
+    );
+    expect(screen.getByRole('textbox', { name: /PIN code/i })).toHaveValue(
+      '560001',
+    );
+    expect(
+      screen.queryByLabelText(/Create a password/i),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: /I agree to the/i }));
+    await user.click(screen.getByRole('button', { name: /Pay ₹5/i }));
+
+    await waitFor(() => {
+      expect(createCheckout).toHaveBeenCalledWith({
+        kind: 'TEST_ATTEMPT',
+        topicId: GST_TOPIC_ID,
+        customerType: 'INDIVIDUAL',
+        fullName: 'Meera Iyer',
+        email: 'meera@example.com',
+        mobile: '+91 98765 43210',
+        state: 'Karnataka',
+        city: 'Bengaluru',
+        pinCode: '560001',
+      });
+    });
+  });
+
+  it('asks a visitor to sign up (with an emailed code) before buying a topic test, and does not let them pay yet', async () => {
+    renderCheckout(`/checkout?test=${GST_TOPIC_ID}`);
+
+    expect(
+      await screen.findByText(/A topic test belongs to your account/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Sign up or log in/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Create a password/i),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pay ₹5/i })).toBeDisabled();
+    expect(createCheckout).not.toHaveBeenCalled();
   });
 
   it('submits B2B Business checkout with legal name, GSTIN and PO reference', async () => {
@@ -161,7 +273,7 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
       screen.getByRole('textbox', { name: /Purchase order reference/i }),
     ).toBeInTheDocument();
 
-    // Fill contact & address
+    // Fill contact details, and the address the tax invoice needs
     await user.type(
       screen.getByRole('textbox', { name: /Contact person full name/i }),
       'Asha Verma',

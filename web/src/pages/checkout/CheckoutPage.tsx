@@ -1,9 +1,12 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import cx from 'classnames/bind';
 import { z } from 'zod';
 
+import { canViewMyBatches } from '@/access/account';
+import { canAnswerPapers } from '@/access/papers';
+import { AccountDialog } from '@components/auth/AccountDialog/AccountDialog';
 import { Button, ButtonRouteLink } from '@components/ui/Button/Button';
 import { Checkbox } from '@components/ui/Checkbox/Checkbox';
 import { EmptyState } from '@components/ui/EmptyState/EmptyState';
@@ -26,12 +29,21 @@ import {
   INDIAN_STATES,
   PAYMENT_PROVIDER,
   PAYMENT_STATUS,
+  TEST_CHECKOUT_TEXT,
 } from '@constants/payments';
-import { APP_ROUTES } from '@constants/routes';
+import {
+  findTopicTestSize,
+  TOPIC_TEST_DURATION_SECONDS,
+} from '@constants/assessment';
+import { APP_ROUTES, toTopicTest } from '@constants/routes';
+import { useAuth } from '@context/AuthContext';
 import { useApiForm } from '@hooks/useApiForm';
 import { useRefreshAfterPayment } from '@hooks/useRefreshAfterPayment';
 import { useTopicPreviews } from '@hooks/useTopicPreviews';
 import {
+  getBatchStatusColor,
+  getBatchStatusLabel,
+  isBatchAlmostFull,
   isBatchOpen,
   type Batch,
   type TopicPreview,
@@ -64,11 +76,8 @@ const billingSchema = z
       .string()
       .trim()
       .regex(/^\+?[0-9][0-9\s-]{8,16}[0-9]$/, CHECKOUT_TEXT.mobileInvalid),
-    addressLine1: z
-      .string()
-      .trim()
-      .min(3, CHECKOUT_TEXT.addressLine1Invalid)
-      .max(200),
+    // A business's tax invoice needs its address; an individual has none
+    addressLine1: z.string().trim().max(200).optional(),
     addressLine2: z.string().trim().max(200).optional(),
     state: z
       .union([z.enum(INDIAN_STATES), z.literal('')])
@@ -82,9 +91,17 @@ const billingSchema = z
     gstin: z.string().trim().max(30).optional(),
     purchaseOrderReference: z.string().trim().max(60).optional(),
     agreed: z.boolean().refine(Boolean, CHECKOUT_TEXT.agreeRequired),
+    // A visitor creates their account with the order; checked on submit
   })
   .superRefine((data, ctx) => {
     if (data.customerType === CUSTOMER_TYPE.business) {
+      if (!data.addressLine1 || data.addressLine1.trim().length < 3) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['addressLine1'],
+          message: CHECKOUT_TEXT.addressLine1Invalid,
+        });
+      }
       if (!data.businessLegalName || data.businessLegalName.trim().length < 2) {
         ctx.addIssue({
           code: 'custom',
@@ -122,6 +139,9 @@ const billingSchema = z
 // The state starts empty, so the form holds more than it submits
 type BillingFormInput = z.input<typeof billingSchema>;
 type BillingFormValues = z.output<typeof billingSchema>;
+// The fields an account's details fill in
+type AccountField =
+  'fullName' | 'email' | 'mobile' | 'state' | 'city' | 'pinCode';
 
 type Stage =
   | { name: 'details' }
@@ -185,11 +205,21 @@ const CheckoutPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const topicId = searchParams.get(CHECKOUT_QUERY_PARAM.topic);
   const batchParam = searchParams.get(CHECKOUT_QUERY_PARAM.batch);
-  const { previews, isLoading, hasError, reload } = useTopicPreviews();
+  // An attempt at a topic's test, instead of a seat
+  const testTopicId = searchParams.get(CHECKOUT_QUERY_PARAM.test);
+  const isTest = testTopicId !== null;
+  const { previews, allPreviews, isLoading, hasError, reload } =
+    useTopicPreviews();
   const navigate = useNavigate();
 
-  const preview =
-    previews.find(item => item.catalogueTopicId === topicId) ?? null;
+  // Test topics have no batches, so they come from every topic
+  const preview = isTest
+    ? (allPreviews.find(
+        item =>
+          item.catalogueTopicId === testTopicId &&
+          item.topic.testPrice !== null,
+      ) ?? null)
+    : (previews.find(item => item.catalogueTopicId === topicId) ?? null);
 
   // Back to where the topic was chosen, or to the Topics page when the
   // checkout link was opened directly
@@ -215,14 +245,20 @@ const CheckoutPage = () => {
           {CHECKOUT_TEXT.pageEyebrow}
         </Text>
         <Heading level={1} variant="display" id={TITLE_ID}>
-          {CHECKOUT_TEXT.pageTitle} <em>{CHECKOUT_TEXT.pageTitleEmphasis}</em>
+          {CHECKOUT_TEXT.pageTitle}{' '}
+          <em>
+            {isTest
+              ? TEST_CHECKOUT_TEXT.pageTitleEmphasis
+              : CHECKOUT_TEXT.pageTitleEmphasis}
+          </em>
         </Heading>
       </div>
 
       {preview ? (
         <CheckoutDetails
-          key={preview.catalogueTopicId}
+          key={`${preview.catalogueTopicId}-${isTest}`}
           preview={preview}
+          isTest={isTest}
           preferredBatchId={batchParam}
           onChooseBatch={chooseBatch}
         />
@@ -254,6 +290,8 @@ const CheckoutPage = () => {
 
 type CheckoutDetailsProps = {
   preview: TopicPreview;
+  // Buying one attempt at the topic's test, which needs a signed-in student
+  isTest: boolean;
   // A batch chosen before checkout, from the URL
   preferredBatchId: string | null;
   onChooseBatch: (batchId: string) => void;
@@ -261,10 +299,18 @@ type CheckoutDetailsProps = {
 
 const CheckoutDetails = ({
   preview,
+  isTest,
   preferredBatchId,
   onChooseBatch,
 }: CheckoutDetailsProps) => {
   const batchFieldName = useId();
+  const auth = useAuth();
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
+  // Seats can be paid for as a guest; a topic test belongs to an account,
+  // which a visitor makes first (sign-up proves the email with a code)
+  const isSignedIn = canAnswerPapers(auth);
+  const testQuestionCount = findTopicTestSize(preview.catalogueTopicId) ?? 0;
+  const testMinutes = TOPIC_TEST_DURATION_SECONDS / 60;
   const refreshAfterPayment = useRefreshAfterPayment();
   const [stage, setStage] = useState<Stage>({ name: 'details' });
   // Problems with Razorpay's window, which are not API errors
@@ -272,15 +318,19 @@ const CheckoutDetails = ({
 
   const { topic } = preview;
   const batches = topic.batches;
-  const isEnrolment = batches.length > 0;
+  const isEnrolment = !isTest && batches.length > 0;
   const openBatches = batches.filter(isBatchOpen);
   // The batch in the URL while it is open, else the next open one
   const batch =
     openBatches.find(item => item.id === preferredBatchId) ??
     openBatches[0] ??
     null;
-  const amount = topic.price ? formatPrice(topic.price) : null;
-  const canPay = Boolean(amount) && (!isEnrolment || batch !== null);
+  const price = isTest ? topic.testPrice : topic.price;
+  const amount = price ? formatPrice(price) : null;
+  const canPay =
+    Boolean(amount) &&
+    (!isEnrolment || batch !== null) &&
+    (!isTest || isSignedIn);
 
   const {
     register,
@@ -290,6 +340,8 @@ const CheckoutDetails = ({
     formError,
     clearFormError,
     handleApiError,
+    getValues,
+    setValue,
   } = useApiForm<BillingFormInput, BillingFormValues>({
     resolver: zodResolver(billingSchema),
     defaultValues: {
@@ -309,6 +361,25 @@ const CheckoutDetails = ({
     },
   });
 
+  // A signed-in student starts from their account's details (name, email,
+  // mobile, state, city, PIN code), so the seat or test lands on their
+  // account (and in My batches). Fields they have typed are kept.
+  const { user } = auth;
+  useEffect(() => {
+    if (!user || !canViewMyBatches(auth)) return;
+    const fill = (field: AccountField, value: string | null | undefined) => {
+      if (value && !getValues(field)) {
+        setValue(field, value, { shouldValidate: true });
+      }
+    };
+    fill('fullName', user.name);
+    fill('email', user.email);
+    fill('mobile', user.contact?.mobile);
+    fill('state', user.contact?.state);
+    fill('city', user.contact?.city);
+    fill('pinCode', user.contact?.pinCode);
+  }, [auth, user, getValues, setValue]);
+
   const customerType = watch('customerType');
   const isBusiness = customerType === CUSTOMER_TYPE.business;
 
@@ -316,19 +387,22 @@ const CheckoutDetails = ({
     clearFormError();
     setPaymentError(null);
 
+    const isBusinessBuyer = billing.customerType === CUSTOMER_TYPE.business;
     const billingPayload: BillingDetails = {
       customerType: billing.customerType,
       fullName: billing.fullName,
       email: billing.email,
       mobile: billing.mobile,
-      addressLine1: billing.addressLine1,
-      ...(billing.addressLine2?.trim()
+      ...(isBusinessBuyer && billing.addressLine1?.trim()
+        ? { addressLine1: billing.addressLine1.trim() }
+        : {}),
+      ...(isBusinessBuyer && billing.addressLine2?.trim()
         ? { addressLine2: billing.addressLine2.trim() }
         : {}),
       state: billing.state as IndianState,
       city: billing.city,
       pinCode: billing.pinCode,
-      ...(billing.customerType === CUSTOMER_TYPE.business
+      ...(isBusinessBuyer
         ? {
             businessLegalName: billing.businessLegalName?.trim(),
             gstin: billing.gstin?.trim().toUpperCase(),
@@ -343,17 +417,23 @@ const CheckoutDetails = ({
 
     try {
       const checkout = await createCheckout(
-        isEnrolment && batch
+        isTest
           ? {
-              kind: CHECKOUT_KIND.enrolment,
-              batchId: batch.id,
-              ...billingPayload,
-            }
-          : {
-              kind: CHECKOUT_KIND.preRegistration,
+              kind: CHECKOUT_KIND.testAttempt,
               topicId: topic.id,
               ...billingPayload,
-            },
+            }
+          : isEnrolment && batch
+            ? {
+                kind: CHECKOUT_KIND.enrolment,
+                batchId: batch.id,
+                ...billingPayload,
+              }
+            : {
+                kind: CHECKOUT_KIND.preRegistration,
+                topicId: topic.id,
+                ...billingPayload,
+              },
       );
 
       if (checkout.provider.name !== PAYMENT_PROVIDER.razorpay) {
@@ -418,9 +498,11 @@ const CheckoutDetails = ({
           ? CHECKOUT_TEXT.confirmingMessage(stage.email)
           : !isPaid
             ? CHECKOUT_TEXT.pendingMessage
-            : stage.checkout.batch
-              ? CHECKOUT_TEXT.paidEnrolment(stage.checkout.batch.name)
-              : CHECKOUT_TEXT.paidPreRegistration;
+            : isTest
+              ? TEST_CHECKOUT_TEXT.paid
+              : stage.checkout.batch
+                ? CHECKOUT_TEXT.paidEnrolment(stage.checkout.batch.name)
+                : CHECKOUT_TEXT.paidPreRegistration;
     return (
       <div className={cn('result')}>
         <StatusDot color={isPaid ? 'positive' : 'warning'} label={title} />
@@ -431,10 +513,39 @@ const CheckoutDetails = ({
           </Text>
         ) : null}
         <div className={cn('resultActions')}>
-          <ButtonRouteLink to={APP_ROUTES.TOPICS} endIcon="arrowRight">
-            {CHECKOUT_TEXT.browseTopics}
-          </ButtonRouteLink>
+          {isTest ? (
+            <ButtonRouteLink to={toTopicTest(topic.id)} endIcon="arrowRight">
+              {TEST_CHECKOUT_TEXT.startTest}
+            </ButtonRouteLink>
+          ) : isPaid && stage.checkout.batch && canViewMyBatches(auth) ? (
+            <ButtonRouteLink to={APP_ROUTES.MY_BATCHES} endIcon="arrowRight">
+              {CHECKOUT_TEXT.seeMyBatches}
+            </ButtonRouteLink>
+          ) : (
+            <ButtonRouteLink to={APP_ROUTES.TOPICS} endIcon="arrowRight">
+              {CHECKOUT_TEXT.browseTopics}
+            </ButtonRouteLink>
+          )}
         </div>
+        {/* A visitor who paid can follow the batch by signing up with the
+            same email */}
+        {isPaid &&
+        stage.checkout.batch &&
+        !isTest &&
+        !canViewMyBatches(auth) ? (
+          <div className={cn('resultActions')}>
+            <Text as="p" variant="small" tone="muted">
+              {CHECKOUT_TEXT.signUpForMyBatches(stage.email)}
+            </Text>
+            <Button variant="secondary" onClick={() => setIsAccountOpen(true)}>
+              {TEST_CHECKOUT_TEXT.signIn}
+            </Button>
+            <AccountDialog
+              open={isAccountOpen}
+              onClose={() => setIsAccountOpen(false)}
+            />
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -485,9 +596,14 @@ const CheckoutDetails = ({
           preview={preview}
           batch={batch}
           isEnrolment={isEnrolment}
+          test={
+            isTest
+              ? { questionCount: testQuestionCount, minutes: testMinutes }
+              : undefined
+          }
         />
 
-        {isEnrolment ? (
+        {isTest ? null : isEnrolment ? (
           <section className={cn('card')}>
             <fieldset className={cn('batches')}>
               <legend className={cn('legend')}>
@@ -516,11 +632,12 @@ const CheckoutDetails = ({
                     <Text as="span" variant="small">
                       {batchLabel(item)}
                     </Text>
-                    {isOpen ? null : (
-                      <Text as="span" variant="caption" tone="muted">
-                        {CHECKOUT_TEXT.batchFull}
-                      </Text>
-                    )}
+                    {!isOpen || isBatchAlmostFull(item) ? (
+                      <StatusDot
+                        color={getBatchStatusColor(item)}
+                        label={getBatchStatusLabel(item)}
+                      />
+                    ) : null}
                   </label>
                 );
               })}
@@ -539,11 +656,13 @@ const CheckoutDetails = ({
 
         <section className={cn('card')}>
           <Heading level={2} variant="item">
-            {CHECKOUT_TEXT.teachTitle}
+            {isTest ? TEST_CHECKOUT_TEXT.coversTitle : CHECKOUT_TEXT.teachTitle}
           </Heading>
           <RuledList items={preview.subtopics} ordered />
           <Text as="p" variant="small" tone="muted">
-            {CHECKOUT_TEXT.paymentNote}
+            {isTest
+              ? TEST_CHECKOUT_TEXT.paymentNote
+              : CHECKOUT_TEXT.paymentNote}
           </Text>
         </section>
 
@@ -635,20 +754,6 @@ const CheckoutDetails = ({
               />
             </div>
 
-            <Input
-              label={CHECKOUT_TEXT.addressLine1Label}
-              placeholder={CHECKOUT_TEXT.addressLine1Placeholder}
-              autoComplete="street-address"
-              error={errors.addressLine1?.message}
-              {...register('addressLine1')}
-            />
-            <Input
-              label={CHECKOUT_TEXT.addressLine2Label}
-              placeholder={CHECKOUT_TEXT.addressLine2Placeholder}
-              error={errors.addressLine2?.message}
-              {...register('addressLine2')}
-            />
-
             {/* Where the student/business lives, for billing and tax records */}
             <div className={cn('fieldPair')}>
               <Select
@@ -671,9 +776,29 @@ const CheckoutDetails = ({
               label={CHECKOUT_TEXT.pinCodeLabel}
               placeholder={CHECKOUT_TEXT.pinCodePlaceholder}
               autoComplete="postal-code"
+              inputMode="numeric"
               error={errors.pinCode?.message}
               {...register('pinCode')}
             />
+            {/* A visitor pays as a guest for a seat; an account (made with
+                an emailed code) is needed to see My batches or buy a test */}
+            {isSignedIn ? null : (
+              <div className={cn('accountNote')}>
+                <Text as="p" variant="small" tone="muted">
+                  {isTest
+                    ? TEST_CHECKOUT_TEXT.needsAccount
+                    : CHECKOUT_TEXT.createAccountNote}
+                </Text>
+                <Button variant="plain" onClick={() => setIsAccountOpen(true)}>
+                  {CHECKOUT_TEXT.haveAccount}
+                </Button>
+                <AccountDialog
+                  open={isAccountOpen}
+                  onClose={() => setIsAccountOpen(false)}
+                  initialMode={isTest ? 'signUp' : 'signIn'}
+                />
+              </div>
+            )}
 
             {/* Business Details (rendered when customerType is Business) */}
             {isBusiness ? (
@@ -686,6 +811,19 @@ const CheckoutDetails = ({
                     {CHECKOUT_TEXT.businessSectionNote}
                   </Text>
                 </div>
+                <Input
+                  label={CHECKOUT_TEXT.addressLine1Label}
+                  placeholder={CHECKOUT_TEXT.addressLine1Placeholder}
+                  autoComplete="street-address"
+                  error={errors.addressLine1?.message}
+                  {...register('addressLine1')}
+                />
+                <Input
+                  label={CHECKOUT_TEXT.addressLine2Label}
+                  placeholder={CHECKOUT_TEXT.addressLine2Placeholder}
+                  error={errors.addressLine2?.message}
+                  {...register('addressLine2')}
+                />
                 <Input
                   label={CHECKOUT_TEXT.businessLegalNameLabel}
                   placeholder={CHECKOUT_TEXT.businessLegalNamePlaceholder}
@@ -714,8 +852,9 @@ const CheckoutDetails = ({
       <aside className={cn('aside')}>
         <PriceSummary
           amount={amount}
-          taxLabel={topic.price?.taxLabel ?? null}
+          taxLabel={price?.taxLabel ?? null}
           action={payAction}
+          feeLabel={isTest ? TEST_CHECKOUT_TEXT.fee : undefined}
         />
       </aside>
     </div>

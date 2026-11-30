@@ -1191,6 +1191,7 @@ When payment refunds encounter gateway timeouts, ambiguous states, or webhook mi
 ### 1. Context / Problem
 
 The Phase 2.1-R independent audit revealed subtle financial-integrity risks in the refund resolution engine:
+
 - Conditional checking in `CONFIRM_PROCESSED`: `if (providerRefund.paymentId && ...)` and `if (providerRefund.currency && ...)` allowed payloads omitting `paymentId` or `currency` to pass verification without verifying the payment or currency.
 - Asymmetry in `MARK_FAILED`: `MARK_FAILED` checked status `'failed'` but did not verify `paymentId`, `amountPaise`, or `currency` against internal records.
 - Absence-based failure: `MARK_FAILED` allowed resolving refunds as `FAILED` if unlisted after 24 hours. Because marking `FAILED` removes a refund from the `payment_refunds_within_captured` cap, resolving an absent refund as failed unlocked the captured balance for double payout if Razorpay subsequently processed the refund.
@@ -1206,7 +1207,7 @@ The Phase 2.1-R independent audit revealed subtle financial-integrity risks in t
    - Provider `amountPaise` must exactly match internal `amountPaise`.
    - Provider `id` must strictly match requested `providerRefundId`.
    - Provider `status` must be lowercase `'processed'`.
-   Any violation throws HTTP 409 `PAYMENT_VERIFICATION_FAILED`.
+     Any violation throws HTTP 409 `PAYMENT_VERIFICATION_FAILED`.
 2. **Authoritative Terminal Failure Verification for `MARK_FAILED`**:
    - Status `'pending'` or `'processed'` is strictly rejected.
    - For status `'failed'`, full 5-point verification is applied: `paymentId`, `currency`, `amountPaise`, and `id` must all strictly match internal records.
@@ -1245,6 +1246,7 @@ The Phase 2.1-R independent audit revealed subtle financial-integrity risks in t
 ### 1. Context / Problem
 
 The Phase 2.1-R2.1 independent audit identified:
+
 1. `AUDIT-2.1-R2-01` (HIGH): In `api/src/modules/finance/refundsDesk.service.ts` Path B (receipt matching), `candidateRefund` was matched by `pr.receipt && pr.receipt === initialData.receipt` and checked for status, payment ID, amount, and currency, but `candidateRefund.id` was not checked for non-emptiness before storing and transitioning the refund to `FAILED`. A malformed provider response could mark an internal refund as `FAILED` without an authoritative refund ID, releasing reserved captured balance.
 2. `AUDIT-2.1-R2-02` (LOW): The Phase 2.1-R2 report claimed "strict lowercase status parity", but code implemented case-insensitive normalization via `toLowerCase()`.
 
@@ -1274,7 +1276,7 @@ The Phase 2.1-R2.1 independent audit identified:
    - `id: null`
    - `id` omitted entirely
    - `id: "   "` (whitespace only)
-   Confirm each returns HTTP 409, leaves refund in `REQUIRES_REVIEW`, does not populate `provider_refund_id`, keeps reserved refund balance intact, and records 0 resolution audit events.
+     Confirm each returns HTTP 409, leaves refund in `REQUIRES_REVIEW`, does not populate `provider_refund_id`, keeps reserved refund balance intact, and records 0 resolution audit events.
 
 ### 3. Verification
 
@@ -1857,3 +1859,32 @@ A tax document is evidence. Making it immutable, verifiable against the database
 - **Unverified here:** rendering in Acrobat and other viewers, Playwright where noted in the acceptance report, and the Render deployment packaging beyond the local build check.
 - **Out of scope, not built:** email delivery, customer portal, admin screens, staff read endpoints (later stages, not started).
 - Tests: roughly 170 document tests (model validation, money and words, layout, golden hashes, fonts, scripts, hostile text, GST component checks against the database, signature placement, storage and concurrency), 10 real-PostgreSQL document tests, 19 recorded mutation checks.
+
+---
+
+## DEC-041: Merging Main Into the Production-Readiness Branch (PR #52)
+
+### 1. Context / Problem
+
+Main moved 17 commits while `chore/production-readiness` was open: paid topic tests (`test_attempts`), account contact details and optional billing address for individuals, daily login history, a roster change, retired topics and registration closing at a batch's start time. Both lines added migrations from 028 onwards, and ten files conflicted.
+
+### 2. Decision
+
+- **Migrations are not renumbered.** Main's 028 to 032 and ours (028 to 037) keep their ids and SQL; main's come first in the list. The runner records ids, so the repeated numeric prefix is harmless; a test requires unique ids and a schema identical in either order. A new migration, `038_sign_up_verification_contact`, adds mobile, state, city and PIN code to pending sign-up requests.
+- **Sign-up stays verified by an emailed code** (DEC-031/034). Main's contact fields are asked in step 1, kept with the pending request and written to the account when the code is confirmed. Main's one-step sign-up is not kept, and checkout no longer creates an account: seats are paid for as a guest, a topic test needs a signed-in account (sign-up with a code first).
+- **Test attempts follow the whole payment lifecycle**: capture lock, seat status, reconciliation sweeps, exceptions, reports and the confirmation email (which no longer calls a paid test a pre-registration).
+- **A PROCESSED refund on a paid topic test ends access** (the attempt becomes CANCELLED, audited as `TEST_ACCESS_REVOKED`, no staff exception). PENDING and FAILED refunds never revoke. Any processed amount above zero revokes; the owner may tighten this to full refunds only.
+- **Batch availability takes a time, not a date** (main's rule): capture and exception resolution now treat a batch as closed from its start time, so staff can no longer confirm a seat after the batch has started.
+- Individuals' invoices and credit notes use their city when no street address was given (main's rule); a test covers the documents.
+
+### 3. Alternatives Considered
+
+Renumbering ours to 033 to 042 (rejected: breaks any database that already applied ours); taking main's unverified sign-up (rejected by the owner); creating accounts at checkout through a code (rejected as a larger change to the paid flow).
+
+### 4. Reason
+
+Preserves both histories exactly, keeps the email-verification security fix, and gives topic tests the same money-safety rules as seats.
+
+### 5. Consequences / Trade-offs
+
+A visitor who wants a topic test must sign up first. Whether staff should be able to confirm a seat after a batch's start time is an open owner question. Production and preview migration history is unknown; compatibility was tested on throwaway PostgreSQL 16 in both orders, not on a production copy.

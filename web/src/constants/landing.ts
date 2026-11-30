@@ -57,7 +57,7 @@ export const LANDING_TEXT = {
   overlayTitle: 'What we will teach',
   noTopicsTitle: 'No topics match your search',
   noTopicsMessage:
-    'Try another topic name, such as GST, or your class, such as Class 12',
+    'Try another topic name, such as Polynomials, or your class, such as Class 12',
   featuresEyebrow: 'In three chapters',
   featureChapter: (index: number) =>
     `Chapter ${String(index).padStart(2, '0')}`,

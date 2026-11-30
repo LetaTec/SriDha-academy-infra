@@ -133,6 +133,7 @@ export type NewPayment = {
   userId: string;
   enrolmentId: string | null;
   preRegistrationId: string | null;
+  testAttemptId: string | null;
   amountPaise: number;
   currency: string;
   provider: string;
@@ -144,7 +145,7 @@ export type NewPayment = {
   billingState: string;
   billingCity: string;
   customerType: string;
-  addressLine1: string;
+  addressLine1: string | null;
   addressLine2: string | null;
   pinCode: string;
   billingStateCode: string;
@@ -164,19 +165,20 @@ export type NewPayment = {
 // default) until an approved tax rule exists
 export const insertPayment = (db: DatabaseClient, payment: NewPayment) =>
   db.query(
-    `INSERT INTO payments (id, user_id, enrolment_id, pre_registration_id, amount_paise, currency,
+    `INSERT INTO payments (id, user_id, enrolment_id, pre_registration_id, test_attempt_id, amount_paise, currency,
        provider, provider_order_id, status, billing_name, billing_email, billing_mobile,
        billing_state, billing_city, customer_type, address_line1, address_line2,
        pin_code, billing_state_code, business_legal_name, gstin, gstin_state_code,
        gstin_check, purchase_order_reference, item_description, item_topic_id,
        item_batch_id, unit_price_paise, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $29)`,
+       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $30)`,
     [
       payment.id,
       payment.userId,
       payment.enrolmentId,
       payment.preRegistrationId,
+      payment.testAttemptId,
       payment.amountPaise,
       payment.currency,
       payment.provider,
@@ -302,7 +304,11 @@ export const setPaymentFailed = (
 // run one after the other without deadlocking.
 export const lockSeatForCapture = async (
   tx: DatabaseClient,
-  payment: { enrolmentId: string | null; preRegistrationId: string | null },
+  payment: {
+    enrolmentId: string | null;
+    preRegistrationId: string | null;
+    testAttemptId: string | null;
+  },
 ) => {
   if (payment.enrolmentId) {
     const seat = await tx.get<{ batch_id: string }>(
@@ -316,10 +322,16 @@ export const lockSeatForCapture = async (
     );
     return { status: locked ? String(locked.status) : null, batch };
   }
-  const locked = await tx.get<{ status: string }>(
-    'SELECT status FROM pre_registrations WHERE id = $1 FOR UPDATE',
-    [payment.preRegistrationId],
-  );
+  // A pre-registration and a test attempt have no batch to lock
+  const locked = payment.preRegistrationId
+    ? await tx.get<{ status: string }>(
+        'SELECT status FROM pre_registrations WHERE id = $1 FOR UPDATE',
+        [payment.preRegistrationId],
+      )
+    : await tx.get<{ status: string }>(
+        'SELECT status FROM test_attempts WHERE id = $1 FOR UPDATE',
+        [payment.testAttemptId],
+      );
   return { status: locked ? String(locked.status) : null, batch: null };
 };
 
@@ -354,10 +366,11 @@ export const findPaymentSeatStatus = async (
   paymentId: string,
 ) => {
   const row = await db.get<{ status: string | null }>(
-    `SELECT COALESCE(e.status, r.status) AS status
+    `SELECT COALESCE(e.status, r.status, a.status) AS status
      FROM payments p
      LEFT JOIN enrolments e ON e.id = p.enrolment_id
      LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     LEFT JOIN test_attempts a ON a.id = p.test_attempt_id
      WHERE p.id = $1`,
     [paymentId],
   );
@@ -441,6 +454,28 @@ export const countUnmatchedRefundEvents = async (
     )?.n ?? 0,
   );
 
+// The test attempt a payment bought, if it bought one (with the payment's
+// state, for deciding whether a refund ends the student's access)
+export const findTestAttemptOfPayment = (
+  db: DatabaseClient,
+  paymentId: string,
+) =>
+  db.get<{
+    id: string;
+    status: string;
+    payment_status: string;
+    provider_payment_id: string | null;
+    amount_paise: string | number;
+  }>(
+    `SELECT a.id, a.status, p.status AS payment_status, p.provider_payment_id,
+            p.amount_paise
+     FROM payments p
+     JOIN test_attempts a ON a.id = p.test_attempt_id
+     WHERE p.id = $1
+     FOR UPDATE OF a`,
+    [paymentId],
+  );
+
 // The seat a payment is for and its status (enrolment or pre-registration)
 export const findSeatOfPayment = async (
   db: DatabaseClient,
@@ -510,8 +545,9 @@ export const listFullyRefundedConfirmedSeats = (db: DatabaseClient) =>
     `SELECT p.id, p.provider_payment_id FROM payments p
      LEFT JOIN enrolments e ON e.id = p.enrolment_id
      LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     LEFT JOIN test_attempts a ON a.id = p.test_attempt_id
      WHERE p.status = 'PAID'
-       AND COALESCE(e.status, r.status) = 'CONFIRMED'
+       AND COALESCE(e.status, r.status, a.status) = 'CONFIRMED'
        AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
        AND (SELECT COALESCE(SUM(f.amount_paise), 0) FROM payment_refunds f
             WHERE f.payment_id = p.id AND f.status = 'PROCESSED') >= p.amount_paise
@@ -529,8 +565,9 @@ export const listPartiallyRefundedConfirmedSeats = (db: DatabaseClient) =>
     `SELECT p.id, p.provider_payment_id FROM payments p
      LEFT JOIN enrolments e ON e.id = p.enrolment_id
      LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     LEFT JOIN test_attempts a ON a.id = p.test_attempt_id
      WHERE p.status = 'PAID'
-       AND COALESCE(e.status, r.status) = 'CONFIRMED'
+       AND COALESCE(e.status, r.status, a.status) = 'CONFIRMED'
        AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
        AND (SELECT COALESCE(SUM(f.amount_paise), 0) FROM payment_refunds f
             WHERE f.payment_id = p.id AND f.status = 'PROCESSED') > 0
@@ -766,12 +803,13 @@ export const listOlderConfirmedPaymentsForRefundCheck = async (
        FROM payments p
        LEFT JOIN enrolments e ON e.id = p.enrolment_id
        LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
+     LEFT JOIN test_attempts a ON a.id = p.test_attempt_id
        WHERE p.status = 'PAID'
          AND p.provider = 'RAZORPAY'
          AND p.provider_payment_id IS NOT NULL
          AND p.paid_at < $1::timestamptz
          AND ${NOT_QUARANTINED_FOR_REFUND_SYNC}
-         AND COALESCE(e.status, r.status) = 'CONFIRMED'
+         AND COALESCE(e.status, r.status, a.status) = 'CONFIRMED'
          AND NOT ${SEAT_BLOCKED_EXCEPTION_CLAUSE}
          AND NOT EXISTS (
            SELECT 1 FROM payment_exceptions x
@@ -1207,13 +1245,16 @@ export const findPaymentConfirmationRow = (
   db.get<Row>(
     `SELECT p.id, p.billing_name, p.billing_email, p.amount_paise,
             p.provider_payment_id, b.name AS batch_name,
-            COALESCE(enrolled.title, registered.title) AS topic_title
+            (p.test_attempt_id IS NOT NULL) AS is_test,
+            COALESCE(enrolled.title, registered.title, tested.title) AS topic_title
      FROM payments p
      LEFT JOIN enrolments e ON e.id = p.enrolment_id
      LEFT JOIN batches b ON b.id = e.batch_id
      LEFT JOIN topics enrolled ON enrolled.id = b.topic_id
      LEFT JOIN pre_registrations r ON r.id = p.pre_registration_id
      LEFT JOIN topics registered ON registered.id = r.topic_id
+     LEFT JOIN test_attempts a ON a.id = p.test_attempt_id
+     LEFT JOIN topics tested ON tested.id = a.topic_id
      WHERE p.id = $1`,
     [paymentId],
   );
@@ -1421,4 +1462,13 @@ export const listFailedPaymentsForCapture = (
       params.notCheckedSince,
       params.limit,
     ],
+  );
+
+// A topic, for buying an attempt at its test
+export const findTopicForTest = (db: DatabaseClient, topicId: string) =>
+  db.get<Row>(
+    `SELECT t.id AS t_id, t.title AS t_title, t.level AS t_level
+     FROM topics t
+     WHERE t.id = $1`,
+    [topicId],
   );
