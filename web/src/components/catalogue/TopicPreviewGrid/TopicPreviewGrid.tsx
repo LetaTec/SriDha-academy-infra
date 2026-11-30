@@ -25,7 +25,7 @@ import { formatPrice } from '@utils/currency';
 import { formatDateOnly } from '@utils/date';
 import { searchTopicPreviews } from '@utils/topicSearch';
 
-import { formatBatchCapacity, formatBatchEnrolment } from '../batchDetails';
+import { formatBatchEnrolment } from '../batchDetails';
 import styles from './TopicPreviewGrid.module.css';
 
 const cn = cx.bind(styles);
@@ -54,12 +54,10 @@ const TopicOffer = ({ topic }: { topic: Topic }) => {
   );
 };
 
-// When enrolment closes for each of the topic's batches, soonest first:
-// the batch on the left, its closing date on the right, one ruled row
-// each, then how many students a batch takes
+// Each of the topic's batches, soonest first: the batch on the left, its
+// availability on the right, one ruled row each
 const BatchSeats = ({ topic }: { topic: Topic }) => {
   if (topic.batches.length === 0) return null;
-  const capacity = formatBatchCapacity(topic.batches);
 
   return (
     <>
@@ -76,11 +74,6 @@ const BatchSeats = ({ topic }: { topic: Topic }) => {
           </li>
         ))}
       </ul>
-      {capacity ? (
-        <Text as="span" variant="caption" tone="muted">
-          {capacity}
-        </Text>
-      ) : null}
     </>
   );
 };

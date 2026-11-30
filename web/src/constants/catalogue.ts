@@ -171,7 +171,6 @@ export const CATALOGUE_TEXT = {
     time
       ? `Registration closes on ${date}, ${time}`
       : `Registration closes on ${date}`,
-  maxStudents: (capacity: number) => `Max ${capacity} students per batch`,
   batchSeatsLabel: 'When registration closes for each batch',
   sessionCount: (count: number) =>
     count === 1 ? '1 session' : `${count} sessions`,

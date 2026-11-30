@@ -33,13 +33,6 @@ export const formatBatchEnrolment = (batch: Batch): string | null => {
     : null;
 };
 
-// "Max 300 students per batch", from the largest batch of a topic; null
-// when no batch has a seat limit
-export const formatBatchCapacity = (batches: readonly Batch[]) => {
-  const capacity = Math.max(0, ...batches.map(batch => batch.capacity ?? 0));
-  return capacity > 0 ? CATALOGUE_TEXT.maxStudents(capacity) : null;
-};
-
 // Every batch field the data model supports. Missing values are shown as
 // "To be announced" rather than invented.
 export const getBatchDetailItems = (batch: Batch): KeyValueItem[] => [

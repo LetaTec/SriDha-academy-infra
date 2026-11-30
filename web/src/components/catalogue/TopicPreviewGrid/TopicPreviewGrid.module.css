@@ -73,7 +73,7 @@
   padding: 0 var(--space-3) var(--space-3);
 }
 
-/* One ruled row per batch: the batch, then how many seats it has left */
+/* One ruled row per batch: the batch, then its availability */
 .seats {
   display: grid;
   width: 100%;
