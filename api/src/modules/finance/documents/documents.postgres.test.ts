@@ -23,6 +23,7 @@ import {
 import { TEST_ONLY_LEGAL_CONFIG } from '../../../test/documentLegalConfig.js';
 import {
   asPostgresAdmin,
+  dropTestDatabase,
   postgresSuite,
   postgresUrl,
 } from '../../../test/postgres.js';
@@ -67,12 +68,8 @@ describe(
     });
     after(async () => {
       await db?.close();
-      await asPostgresAdmin(
-        `DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`,
-      );
-      await asPostgresAdmin(
-        `DROP DATABASE IF EXISTS ${upgradeName} WITH (FORCE)`,
-      );
+      await dropTestDatabase(databaseName);
+      await dropTestDatabase(upgradeName);
     });
 
     it('runs on PostgreSQL 16 with the built-in sha256 the trigger relies on', async () => {
@@ -302,7 +299,7 @@ describe(
     after(async () => {
       await db?.close();
       await ownerDb?.close();
-      await asPostgresAdmin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      await dropTestDatabase(database);
       for (const role of [owner, app]) {
         await asPostgresAdmin(`DROP ROLE IF EXISTS ${role.name}`);
       }

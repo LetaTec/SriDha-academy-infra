@@ -20,6 +20,7 @@ import {
 } from '../../../test/invoicing.js';
 import {
   asPostgresAdmin,
+  dropTestDatabase,
   postgresSuite,
   postgresUrl,
 } from '../../../test/postgres.js';
@@ -80,12 +81,8 @@ describe(
 
     after(async () => {
       await db?.close();
-      await asPostgresAdmin(
-        `DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`,
-      );
-      await asPostgresAdmin(
-        `DROP DATABASE IF EXISTS ${upgradeName} WITH (FORCE)`,
-      );
+      await dropTestDatabase(databaseName);
+      await dropTestDatabase(upgradeName);
     });
 
     it('gives exactly one credit note when one refund is issued from many connections at once', async () => {

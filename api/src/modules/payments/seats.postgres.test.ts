@@ -10,6 +10,7 @@ import { openApplicationDatabase } from '../../db/startup.js';
 import { ApiError } from '../../http/errors.js';
 import {
   asPostgresAdmin,
+  dropTestDatabase,
   postgresSuite,
   postgresUrl,
 } from '../../test/postgres.js';
@@ -123,7 +124,7 @@ describe(
     after(async () => {
       await db?.close();
       await ownerDb?.close();
-      await asPostgresAdmin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      await dropTestDatabase(database);
       for (const user of [owner, app]) {
         await asPostgresAdmin(`DROP ROLE IF EXISTS ${user.name}`);
       }
