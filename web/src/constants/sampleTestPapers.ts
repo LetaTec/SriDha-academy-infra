@@ -101,6 +101,143 @@ const CLASS_8_MATHEMATICS: readonly Row[] = [
   ],
 ];
 
+const CLASS_8_SCIENCE: readonly Row[] = [
+  [
+    'Which crop is sown in the kharif season?',
+    'Paddy',
+    'Wheat',
+    'Gram',
+    'Mustard',
+  ],
+  [
+    'Which of these diseases is caused by a virus?',
+    'Polio',
+    'Typhoid',
+    'Tuberculosis',
+    'Cholera',
+  ],
+  [
+    'Which synthetic fibre is used to make PET bottles?',
+    'Polyester',
+    'Rayon',
+    'Acrylic',
+    'Nylon',
+  ],
+  ['Which metal is stored in kerosene?', 'Sodium', 'Iron', 'Copper', 'Gold'],
+  [
+    'Which product of coal is used in making steel?',
+    'Coke',
+    'Coal tar',
+    'Coal gas',
+    'Bitumen',
+  ],
+  [
+    'Which zone of a candle flame is the least hot?',
+    'The innermost dark zone',
+    'The outer blue zone',
+    'The middle yellow zone',
+    'All zones are equally hot',
+  ],
+  [
+    'Which plants are endemic to the Pachmarhi Biosphere Reserve?',
+    'Sal and wild mango',
+    'Apple and pear',
+    'Coconut and banana',
+    'Pine and deodar',
+  ],
+  [
+    'Which part of a cell controls its activities?',
+    'The nucleus',
+    'The cell wall',
+    'The vacuole',
+    'The cell membrane',
+  ],
+  [
+    'A hen is an example of',
+    'an oviparous animal',
+    'a viviparous animal',
+    'a unicellular animal',
+    'an animal that reproduces by budding',
+  ],
+  [
+    'Which gland secretes growth hormone?',
+    'Pituitary',
+    'Thyroid',
+    'Pancreas',
+    'Adrenal',
+  ],
+  [
+    'A force can change',
+    'the shape and the state of motion of an object',
+    'only the colour of an object',
+    'only the mass of an object',
+    'nothing about an object',
+  ],
+  [
+    'Which is NOT a way to increase friction?',
+    'Applying oil to the surfaces',
+    'Using treaded tyres',
+    'Using studded shoes',
+    'Rubbing soil on the hands',
+  ],
+  [
+    'Sound can travel through',
+    'solids, liquids and gases',
+    'gases only',
+    'a vacuum only',
+    'liquids only',
+  ],
+  [
+    'Which metal is electroplated on car parts and bath taps for a shiny finish that does not corrode?',
+    'Chromium',
+    'Iron',
+    'Lead',
+    'Sodium',
+  ],
+  [
+    'Rubbing a plastic comb in dry hair makes it',
+    'charged, so it attracts bits of paper',
+    'magnetic',
+    'hot enough to burn paper',
+    'heavier',
+  ],
+  [
+    'A ray strikes a mirror along the normal. The angle of reflection is',
+    '0°',
+    '90°',
+    '45°',
+    '180°',
+  ],
+  [
+    'Which planet is called the red planet?',
+    'Mars',
+    'Venus',
+    'Jupiter',
+    'Mercury',
+  ],
+  [
+    'Which gas is mainly responsible for global warming?',
+    'Carbon dioxide',
+    'Oxygen',
+    'Nitrogen',
+    'Helium',
+  ],
+  [
+    'Which pair are both thermoplastics?',
+    'Polythene and PVC',
+    'Bakelite and melamine',
+    'Bakelite and PVC',
+    'Melamine and polythene',
+  ],
+  [
+    'The first Indian satellite was',
+    'Aryabhata',
+    'INSAT',
+    'EDUSAT',
+    'Kalpana-1',
+  ],
+];
+
 // Class 11
 
 const CLASS_11_ACCOUNTANCY: readonly Row[] = [
@@ -3935,6 +4072,7 @@ const CA_BUSINESS_MATHS: readonly Row[] = [
 export const SAMPLE_TEST_BANK = {
   class8: {
     mathematics: toPaper('8-mathematics', CLASS_8_MATHEMATICS),
+    science: toPaper('8-science', CLASS_8_SCIENCE),
   },
   class11: {
     accountancy: toPaper('11-accountancy', CLASS_11_ACCOUNTANCY),

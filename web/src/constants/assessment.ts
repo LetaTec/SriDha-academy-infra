@@ -73,7 +73,10 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
   {
     key: 'class8',
     label: 'Class 8',
-    subjects: [{ key: 'mathematics', label: 'Mathematics' }],
+    subjects: [
+      { key: 'mathematics', label: 'Mathematics' },
+      { key: 'science', label: 'Science' },
+    ],
   },
   { key: 'class11', label: 'Class 11', subjects: CLASS_SUBJECTS },
   { key: 'class12', label: 'Class 12', subjects: CLASS_SUBJECTS },
@@ -147,6 +150,24 @@ export const TOPIC_TEST_QUESTION_COUNTS: Readonly<Record<string, number>> = {
   topic_mathematics_factorisation_class_8: 20,
   topic_mathematics_introduction_to_graphs_class_8: 20,
   topic_mathematics_playing_with_numbers_class_8: 20,
+  topic_biology_crop_production_and_management_class_8: 20,
+  topic_biology_microorganisms_friend_and_foe_class_8: 20,
+  topic_chemistry_synthetic_fibres_and_plastics_class_8: 20,
+  topic_chemistry_materials_metals_and_non_metals_class_8: 20,
+  topic_chemistry_coal_and_petroleum_class_8: 20,
+  topic_chemistry_combustion_and_flame_class_8: 20,
+  topic_biology_conservation_of_plants_and_animals_class_8: 20,
+  topic_biology_cell_structure_and_functions_class_8: 20,
+  topic_biology_reproduction_in_animals_class_8: 20,
+  topic_biology_reaching_the_age_of_adolescence_class_8: 20,
+  topic_physics_force_and_pressure_class_8: 20,
+  topic_physics_friction_class_8: 20,
+  topic_physics_sound_class_8: 20,
+  topic_physics_chemical_effects_of_electric_current_class_8: 20,
+  topic_physics_some_natural_phenomena_class_8: 20,
+  topic_physics_light_class_8: 20,
+  topic_physics_stars_and_the_solar_system_class_8: 20,
+  topic_biology_pollution_of_air_and_water_class_8: 20,
 };
 
 // How many questions the topic's test has, or null when it has none yet

@@ -3,6 +3,7 @@
 // Written by us; a tutor checks them with the answers.
 
 import { CLASS_8_MATHS_TOPIC_TEST_EXPLANATIONS } from './class8MathsTopicTestExplanations';
+import { CLASS_8_SCIENCE_TOPIC_TEST_EXPLANATIONS } from './class8ScienceTopicTestExplanations';
 
 const GST = [
   'Jaipur is in Rajasthan and Lucknow in Uttar Pradesh: a supply between two states attracts IGST',
@@ -201,4 +202,5 @@ export const TOPIC_TEST_EXPLANATIONS: Readonly<
   topic_physics_laws_of_motion_class_11: LAWS_OF_MOTION,
   topic_accounts_partnership_class_12: PARTNERSHIP_ACCOUNTS,
   ...CLASS_8_MATHS_TOPIC_TEST_EXPLANATIONS,
+  ...CLASS_8_SCIENCE_TOPIC_TEST_EXPLANATIONS,
 };
