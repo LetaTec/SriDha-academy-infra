@@ -40,6 +40,23 @@ jobs:
       - run: npm run test
       - run: npm run build
 
+  # The ruleset on main requires a check with exactly this name. It passes
+  # only when every Node version in the matrix above passed. `always()` keeps
+  # it from being skipped when a matrix job fails: a skipped required check
+  # counts as passing.
+  checks-gate:
+    name: Lint, typecheck, unit tests and build
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every Node version passed
+        if: needs.checks.result != 'success'
+        run: |
+          echo "The Node matrix finished as '${{ needs.checks.result }}'"
+          exit 1
+
   # The suites that prove locking, concurrency and the restricted database
   # role need a real PostgreSQL server; the in-memory database used by
   # `npm test` cannot show them. They create and drop their own databases and
