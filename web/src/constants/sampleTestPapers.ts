@@ -238,6 +238,139 @@ const CLASS_8_SCIENCE: readonly Row[] = [
   ],
 ];
 
+// Class 10
+
+const CLASS_10_SCIENCE: readonly Row[] = [
+  [
+    'The reaction 2KI + Pb(NO₃)₂ → PbI₂ + 2KNO₃ forms a yellow precipitate of',
+    'lead iodide',
+    'potassium nitrate',
+    'lead nitrate',
+    'potassium iodide',
+  ],
+  [
+    'Which gas burns with a pop sound when a lighted candle is brought near it?',
+    'Hydrogen',
+    'Oxygen',
+    'Carbon dioxide',
+    'Chlorine',
+  ],
+  [
+    'A solution turns red litmus blue. Its pH is likely to be',
+    '10',
+    '1',
+    '4',
+    '7',
+  ],
+  [
+    'The chemical name of baking soda is',
+    'sodium hydrogencarbonate',
+    'sodium carbonate',
+    'calcium oxychloride',
+    'sodium hydroxide',
+  ],
+  [
+    'Which metal is the best conductor of electricity?',
+    'Silver',
+    'Iron',
+    'Lead',
+    'Mercury',
+  ],
+  ['The general formula of alkanes is', 'CₙH₂ₙ₊₂', 'CₙH₂ₙ', 'CₙH₂ₙ₋₂', 'CₙHₙ'],
+  [
+    'Which element has the larger atom: sodium or chlorine (both in period 3)?',
+    'Sodium',
+    'Chlorine',
+    'Both are the same size',
+    'It cannot be told',
+  ],
+  [
+    'The kidneys remove from the blood mainly',
+    'urea',
+    'glucose',
+    'oxygen',
+    'haemoglobin',
+  ],
+  [
+    'Which plant hormone promotes cell division?',
+    'Cytokinin',
+    'Abscisic acid',
+    'Auxin',
+    'Adrenaline',
+  ],
+  [
+    'Which part of a flower develops into a fruit?',
+    'Ovary',
+    'Ovule',
+    'Anther',
+    'Petal',
+  ],
+  [
+    'For each trait, a child inherits',
+    'one copy of the gene from each parent',
+    'both copies from the mother',
+    'both copies from the father',
+    'no copy from either parent',
+  ],
+  [
+    'An object is placed 20 cm from a concave mirror of focal length 10 cm. The image is at',
+    '−20 cm',
+    '+20 cm',
+    '−10 cm',
+    '−6.7 cm',
+  ],
+  [
+    'A convex lens of focal length 50 cm has a power of',
+    '+2 D',
+    '−2 D',
+    '+0.5 D',
+    '+50 D',
+  ],
+  [
+    'The colour of the sky would appear to an astronaut in space as',
+    'dark',
+    'blue',
+    'red',
+    'white',
+  ],
+  [
+    'Three 6 Ω resistors are connected in parallel. Their total resistance is',
+    '2 Ω',
+    '18 Ω',
+    '6 Ω',
+    '3 Ω',
+  ],
+  [
+    'An electric heater of 1000 W runs for 2 hours. The energy used is',
+    '2 kWh',
+    '2000 kWh',
+    '0.5 kWh',
+    '500 kWh',
+  ],
+  [
+    'An electric motor converts',
+    'electrical energy into mechanical energy',
+    'mechanical energy into electrical energy',
+    'heat into electricity',
+    'light into electricity',
+  ],
+  ['Which is a fossil fuel?', 'Natural gas', 'Wood', 'Bio-gas', 'Charcoal'],
+  [
+    'In the food chain grass → grasshopper → frog → snake, the frog is a',
+    'secondary consumer',
+    'producer',
+    'primary consumer',
+    'decomposer',
+  ],
+  [
+    'Which practice is reuse rather than recycling?',
+    'Using an empty jam bottle to store spices',
+    'Sending old newspapers to a paper mill',
+    'Melting cans to make new cans',
+    'Burning plastic waste',
+  ],
+];
+
 // Class 11
 
 const CLASS_11_ACCOUNTANCY: readonly Row[] = [
@@ -4073,6 +4206,9 @@ export const SAMPLE_TEST_BANK = {
   class8: {
     mathematics: toPaper('8-mathematics', CLASS_8_MATHEMATICS),
     science: toPaper('8-science', CLASS_8_SCIENCE),
+  },
+  class10: {
+    science: toPaper('10-science', CLASS_10_SCIENCE),
   },
   class11: {
     accountancy: toPaper('11-accountancy', CLASS_11_ACCOUNTANCY),

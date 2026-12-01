@@ -1,9 +1,9 @@
-import {
-  SAMPLE_TEST_QUESTION_COUNT,
-  TOPIC_TEST_QUESTION_COUNTS,
-} from './assessment';
+import { TOPIC_TEST_QUESTION_COUNTS } from './assessment';
 import { TOPIC_TEST_EXPLANATIONS } from './topicTestExplanations';
 import { findTopicTest, TOPIC_TEST_BANK } from './topicTestPapers';
+
+// Every topic test has at least this many questions
+const MIN_QUESTIONS = 50;
 
 describe('topic test papers', () => {
   const papers = Object.entries(TOPIC_TEST_BANK).map(
@@ -13,10 +13,12 @@ describe('topic test papers', () => {
     }),
   );
 
-  it('has a paper for each featured topic and each Class 8 Mathematics and Class 8 Science chapter', () => {
-    expect(papers).toHaveLength(8 + 16 + 18);
+  it('has a paper for each featured topic and each Class 8 and Class 10 chapter', () => {
+    // 7 featured tests; Class 8 Mathematics 16, Class 8 Science 18,
+    // Class 10 Science 16
+    expect(papers).toHaveLength(7 + 16 + 18 + 16);
     papers.forEach(paper =>
-      expect(paper.topicId).toMatch(/^topic_[a-z0-9_]+_class_(8|11|12)$/),
+      expect(paper.topicId).toMatch(/^topic_[a-z0-9_]+_class_(8|10|11|12)$/),
     );
     expect(
       papers.filter(paper =>
@@ -30,14 +32,21 @@ describe('topic test papers', () => {
         ),
       ),
     ).toHaveLength(18);
+    expect(
+      papers.filter(paper =>
+        /^topic_(chemistry|biology|physics)_[a-z_]+_class_10$/.test(
+          paper.topicId,
+        ),
+      ),
+    ).toHaveLength(16);
   });
 
   it.each(papers)(
-    '$topicId has 20 distinct questions, each with four distinct options',
+    '$topicId has at least 50 distinct questions, each with four distinct options',
     ({ questions }) => {
-      expect(questions).toHaveLength(SAMPLE_TEST_QUESTION_COUNT);
+      expect(questions.length).toBeGreaterThanOrEqual(MIN_QUESTIONS);
       expect(new Set(questions.map(question => question.prompt)).size).toBe(
-        SAMPLE_TEST_QUESTION_COUNT,
+        questions.length,
       );
       questions.forEach(question => {
         const labels = question.options.map(option => option.label.trim());

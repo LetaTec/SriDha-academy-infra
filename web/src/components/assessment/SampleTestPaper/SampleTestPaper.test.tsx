@@ -120,6 +120,7 @@ describe('SampleTestPaper', () => {
   it('has a 20-question paper with one right answer for every subject of every class and exam', () => {
     expect(SAMPLE_TEST_TRACKS.map(track => track.label)).toEqual([
       'Class 8',
+      'Class 10',
       'Class 11',
       'Class 12',
       'JEE',

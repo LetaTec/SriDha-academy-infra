@@ -88,7 +88,7 @@ const TopicPaperQuestions = ({
   />
 );
 
-// The rules first, then one paid 45-minute attempt. A visitor signs up
+// The rules first, then one paid 60-minute attempt. A visitor signs up
 // first; a student with no attempt pays for one at checkout; the clock
 // starts on the server only when the student presses start, and keeps
 // running if they leave.

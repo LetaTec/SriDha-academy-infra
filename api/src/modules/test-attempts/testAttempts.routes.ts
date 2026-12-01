@@ -23,7 +23,7 @@ const listQuery = z.strictObject({
 const emptyBody = z.strictObject({});
 
 // A signed-in student's paid topic test attempts: list them, start one (its
-// 45-minute clock is set here, not by the browser) and finish one early.
+// 60-minute clock is set here, not by the browser) and finish one early.
 // Attempts are bought through payment checkout (kind TEST_ATTEMPT).
 export const createTestAttemptsRouter = (context: AppContext) => {
   const router = Router();
