@@ -837,7 +837,7 @@ describe('app routing', () => {
   );
 
   it(
-    'lists topic tests, ready ones first, and takes a paid 45-minute attempt',
+    'lists topic tests, ready ones first, and takes a paid 60-minute attempt',
     async () => {
       vi.mocked(getCurrentSession).mockResolvedValue(student);
       const attempt = {
@@ -851,7 +851,7 @@ describe('app routing', () => {
       vi.mocked(startTestAttempt).mockImplementation(async () => ({
         ...attempt,
         startedAt: new Date().toISOString(),
-        endsAt: new Date(Date.now() + 45 * 60 * 1000).toISOString(),
+        endsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       }));
       vi.mocked(finishTestAttempt).mockResolvedValue(attempt);
       const user = userEvent.setup();
@@ -920,9 +920,9 @@ describe('app routing', () => {
           {},
           { timeout: LAZY_PAGE_TIMEOUT_MS },
         ),
-      ).toHaveLength(20);
+      ).toHaveLength(50);
       expect(within(paper).getByRole('timer')).toHaveTextContent(
-        /Time left\s*(45:00|44:5\d)/,
+        /Time left\s*(1:00:00|59:5\d)/,
       );
 
       // Once marked, every question says why its answer is right
@@ -930,7 +930,7 @@ describe('app routing', () => {
       await user.click(
         within(paper).getByRole('button', { name: 'Submit answers' }),
       );
-      expect(within(paper).getAllByText(/^Why: /)).toHaveLength(20);
+      expect(within(paper).getAllByText(/^Why: /)).toHaveLength(50);
       // The attempt is used up; another one is bought
       expect(finishTestAttempt).toHaveBeenCalledWith('attempt_1');
       expect(

@@ -3,7 +3,7 @@
 
 import type { Price } from './catalogue.js';
 
-// A topic test: 20 questions on one topic, bought one 45-minute attempt at
+// A topic test: 50 questions on one topic, bought one 60-minute attempt at
 // a time. Tests stand apart from the classes in the catalogue.
 export type TopicTest = {
   id: string;

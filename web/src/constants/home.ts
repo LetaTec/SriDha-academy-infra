@@ -281,10 +281,10 @@ export const BOOK_TEXT = {
       title: 'One topic,',
       titleEmphasis: 'one test.',
       description:
-        'Twenty hard questions on a single topic, with two hours on the clock',
+        'Fifty hard questions on a single topic, with an hour on the clock',
       items: [
-        '20 questions per topic',
-        'A two-hour timed paper',
+        '50 questions per topic',
+        'A one-hour timed paper',
         'Your score and every answer at the end',
       ],
     },

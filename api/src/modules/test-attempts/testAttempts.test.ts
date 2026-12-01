@@ -99,9 +99,9 @@ describe('topic test attempts', () => {
     const tests: TopicTest[] = response.body.tests;
     const ids = new Set(tests.map(test => test.id));
 
-    // 7 featured tests and the chapters of Class 8 Mathematics (16) and
-    // Class 8 Science (18)
-    assert.equal(tests.length, 7 + 16 + 18);
+    // 7 featured tests and the chapters of Class 8 Mathematics (16),
+    // Class 8 Science (18) and Class 10 Science (16)
+    assert.equal(tests.length, 7 + 16 + 18 + 16);
     assert.ok(tests.every(test => test.price.amountPaise === 500));
     assert.ok(ids.has(TEST_TOPIC));
     // GST is retired, its test with it; a class topic has no test
@@ -197,7 +197,7 @@ describe('topic test attempts', () => {
     assert.equal(response.body.code, 'TEST_NOT_AVAILABLE');
   });
 
-  it('sells one 45-minute attempt for ₹5, listed once it is paid', async () => {
+  it('sells one 60-minute attempt for ₹5, listed once it is paid', async () => {
     const checkout = await student.request('POST', '/api/payments/checkout', {
       kind: 'TEST_ATTEMPT',
       topicId: TEST_TOPIC,
@@ -254,7 +254,7 @@ describe('topic test attempts', () => {
     const { startedAt, endsAt } = started.body.attempt;
     assert.equal(
       new Date(endsAt).getTime() - new Date(startedAt).getTime(),
-      45 * MINUTE_MS,
+      60 * MINUTE_MS,
     );
 
     // Coming back carries on the same clock

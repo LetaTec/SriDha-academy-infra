@@ -1,6 +1,6 @@
 import type { LibrarySubject } from './topicLibrary.js';
 
-// The topic tests: 20 questions on one topic, bought one 45-minute attempt
+// The topic tests: 50 questions on one topic, bought one 60-minute attempt
 // at a time. A test stands on its own: it is not a class, needs no topic in
 // the catalogue, and goes live when this list is deployed (no seeding).
 // GET /api/topic-tests serves the list; the questions are on the website
@@ -21,11 +21,11 @@ export type TopicTestEntry = {
   covers: readonly string[];
 };
 
-// What a student pays for each 45-minute attempt at a test
+// What a student pays for each 60-minute attempt at a test
 export const TOPIC_TEST_PRICE_PAISE = 500;
 
 // How long one attempt lasts, from the moment the student starts it
-export const TOPIC_TEST_DURATION_MINUTES = 45;
+export const TOPIC_TEST_DURATION_MINUTES = 60;
 
 export const TOPIC_TESTS: readonly TopicTestEntry[] = [
   {
@@ -527,6 +527,194 @@ export const TOPIC_TESTS: readonly TopicTestEntry[] = [
       'Acid rain and the greenhouse effect',
       'Water pollution',
       'Potable water and purification',
+    ],
+  },
+  // Class 10 Science: one test for each chapter of the NCERT book
+  {
+    id: 'topic_chemistry_chemical_reactions_and_equations_class_10',
+    subject: 'chemistry',
+    level: 'Class 10',
+    title: 'Chemical reactions and equations',
+    covers: [
+      'Writing and balancing equations',
+      'Types of chemical reactions',
+      'Oxidation and reduction',
+      'Corrosion and rancidity',
+    ],
+  },
+  {
+    id: 'topic_chemistry_acids_bases_and_salts_class_10',
+    subject: 'chemistry',
+    level: 'Class 10',
+    title: 'Acids, bases and salts',
+    covers: [
+      'Reactions of acids and bases',
+      'Acids and bases in water',
+      'The pH scale',
+      'Salts and their uses',
+    ],
+  },
+  {
+    id: 'topic_chemistry_metals_and_non_metals_class_10',
+    subject: 'chemistry',
+    level: 'Class 10',
+    title: 'Metals and non-metals',
+    covers: [
+      'Physical and chemical properties',
+      'The reactivity series and ionic compounds',
+      'Extraction of metals',
+      'Corrosion and its prevention',
+    ],
+  },
+  {
+    id: 'topic_chemistry_carbon_and_its_compounds_class_10',
+    subject: 'chemistry',
+    level: 'Class 10',
+    title: 'Carbon and its compounds',
+    covers: [
+      'Covalent bonding',
+      'Homologous series and nomenclature',
+      'Reactions of carbon compounds',
+      'Ethanol, ethanoic acid, soaps and detergents',
+    ],
+  },
+  {
+    id: 'topic_chemistry_periodic_classification_of_elements_class_10',
+    subject: 'chemistry',
+    level: 'Class 10',
+    title: 'Periodic classification of elements',
+    covers: [
+      "Döbereiner's triads and Newlands' octaves",
+      "Mendeléev's Periodic Table",
+      'The Modern Periodic Table',
+      'Trends across periods and groups',
+    ],
+  },
+  {
+    id: 'topic_biology_life_processes_class_10',
+    subject: 'biology',
+    level: 'Class 10',
+    title: 'Life processes',
+    covers: ['Nutrition', 'Respiration', 'Transportation', 'Excretion'],
+  },
+  {
+    id: 'topic_biology_control_and_coordination_class_10',
+    subject: 'biology',
+    level: 'Class 10',
+    title: 'Control and coordination',
+    covers: [
+      'The nervous system and reflexes',
+      'The human brain',
+      'Coordination in plants',
+      'Hormones in animals',
+    ],
+  },
+  {
+    id: 'topic_biology_how_do_organisms_reproduce_class_10',
+    subject: 'biology',
+    level: 'Class 10',
+    title: 'How do organisms reproduce',
+    covers: [
+      'DNA copying and variation',
+      'Asexual reproduction',
+      'Sexual reproduction in flowering plants',
+      'Reproduction in human beings',
+    ],
+  },
+  {
+    id: 'topic_biology_heredity_and_evolution_class_10',
+    subject: 'biology',
+    level: 'Class 10',
+    title: 'Heredity and evolution',
+    covers: [
+      "Mendel's rules of inheritance",
+      'Sex determination',
+      'Evolution and speciation',
+      'Evolution and classification',
+    ],
+  },
+  {
+    id: 'topic_physics_light_reflection_and_refraction_class_10',
+    subject: 'physics',
+    level: 'Class 10',
+    title: 'Light: reflection and refraction',
+    covers: [
+      'Spherical mirrors and the mirror formula',
+      'Refraction and refractive index',
+      'Lenses and the lens formula',
+      'Power of a lens',
+    ],
+  },
+  {
+    id: 'topic_physics_the_human_eye_and_the_colourful_world_class_10',
+    subject: 'physics',
+    level: 'Class 10',
+    title: 'The human eye and the colourful world',
+    covers: [
+      'The human eye and its defects',
+      'Refraction and dispersion by a prism',
+      'Atmospheric refraction',
+      'Scattering of light',
+    ],
+  },
+  {
+    id: 'topic_physics_electricity_class_10',
+    subject: 'physics',
+    level: 'Class 10',
+    title: 'Electricity',
+    covers: [
+      "Current, potential difference and Ohm's law",
+      'Resistance and resistivity',
+      'Resistors in series and parallel',
+      'Heating effect and electric power',
+    ],
+  },
+  {
+    id: 'topic_physics_magnetic_effects_of_electric_current_class_10',
+    subject: 'physics',
+    level: 'Class 10',
+    title: 'Magnetic effects of electric current',
+    covers: [
+      'Magnetic field and field lines',
+      'Field due to a current',
+      'Electric motor and generator',
+      'Domestic electric circuits',
+    ],
+  },
+  {
+    id: 'topic_physics_sources_of_energy_class_10',
+    subject: 'physics',
+    level: 'Class 10',
+    title: 'Sources of energy',
+    covers: [
+      'Conventional sources of energy',
+      'Non-conventional sources of energy',
+      'Environmental consequences',
+      'Renewable and non-renewable sources',
+    ],
+  },
+  {
+    id: 'topic_biology_our_environment_class_10',
+    subject: 'biology',
+    level: 'Class 10',
+    title: 'Our environment',
+    covers: [
+      'Biodegradable and non-biodegradable waste',
+      'Ecosystems and food chains',
+      'The ozone layer',
+      'Managing garbage',
+    ],
+  },
+  {
+    id: 'topic_biology_management_of_natural_resources_class_10',
+    subject: 'biology',
+    level: 'Class 10',
+    title: 'Management of natural resources',
+    covers: [
+      'Why we manage resources',
+      'Forests and wildlife',
+      'Water for all',
+      'Coal and petroleum',
     ],
   },
 ];

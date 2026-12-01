@@ -194,7 +194,7 @@ describe('CheckoutPage — B2C & B2B Billing', () => {
     await screen.findByRole('heading', { name: /Review your/ });
     expect(await screen.findByText('Topic test')).toBeInTheDocument();
     expect(screen.getByText('Test fee')).toBeInTheDocument();
-    expect(screen.getByText('45 minutes')).toBeInTheDocument();
+    expect(screen.getByText('60 minutes')).toBeInTheDocument();
     expect(screen.queryByText(/Your tutor/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Choose your batch/i)).not.toBeInTheDocument();
 
