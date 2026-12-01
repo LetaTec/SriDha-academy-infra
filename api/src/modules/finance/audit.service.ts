@@ -18,6 +18,18 @@ export const AUDIT_ACTION = {
   refundException: 'REFUND_EXCEPTION_RECORDED',
   // Resolution of a refund requiring review or an uncaptured refund exception
   refundExceptionResolved: 'REFUND_EXCEPTION_RESOLVED',
+  // A captured payment that could not confirm its seat, resolved by staff
+  paymentExceptionResolved: 'PAYMENT_EXCEPTION_RESOLVED',
+  // A second Razorpay payment captured for an order that was already paid
+  duplicateCaptureOnOrder: 'DUPLICATE_CAPTURE_ON_ORDER',
+  // Background reconciliation gave up on a payment (needs a person)
+  reconciliationQuarantined: 'RECONCILIATION_QUARANTINED',
+  // Staff asked for a quarantined payment's refunds to be read again now
+  reconciliationRetryRequested: 'RECONCILIATION_RETRY_REQUESTED',
+  // A processed refund ended a student's access to a paid topic test
+  testAccessRevoked: 'TEST_ACCESS_REVOKED',
+  // A credit note issued for a processed refund of an invoiced payment
+  creditNoteIssued: 'CREDIT_NOTE_ISSUED',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTION)[keyof typeof AUDIT_ACTION];

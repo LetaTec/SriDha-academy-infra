@@ -183,6 +183,8 @@ export const TEST_CHECKOUT_TEXT = {
   coversTitle: 'What the test covers',
   fee: 'Test fee',
   signIn: 'Sign up or log in',
+  needsAccount:
+    'A topic test belongs to your account. Sign up (we email you a code to check your address) or log in first',
   paid: 'Your attempt is paid. Start the test when you are ready',
   startTest: 'Start the test',
   pageTitleEmphasis: 'test.',
@@ -228,11 +230,9 @@ export const CHECKOUT_TEXT = {
   teachTitle: 'What we will teach',
   // Shown under what the topic teaches; there is no refund policy yet
   seeMyBatches: 'See it in My batches',
-  createPasswordLabel: 'Create a password',
-  passwordTooShort: 'Use at least 8 characters',
   createAccountNote:
-    'Paying also creates your SriDha account with these details, so you can see your batches and take tests',
-  haveAccount: 'Already have an account? Log in',
+    'You can pay without an account. To see your batch afterwards, sign up with the same email, or log in',
+  haveAccount: 'Sign up or log in',
   signUpForMyBatches: (email: string) =>
     `Sign up with ${email} to see this batch, with a countdown to your class, under My batches`,
   paymentNote: `Please check the topic and batch before you pay. For any question about a payment, write to ${SUPPORT_EMAIL}`,
@@ -308,6 +308,11 @@ export const CHECKOUT_TEXT = {
   paidEnrolment: (batch: string) => `Your seat in the ${batch} is confirmed`,
   paidPreRegistration:
     'Your pre-registration is confirmed. We will email you when the first batch opens',
+  // The money arrived but the seat could not be confirmed (the batch filled,
+  // closed or started first): the team follows up, never shown as confirmed
+  paidSeatPendingTitle: 'Payment received, seat not confirmed',
+  paidSeatPendingMessage: (email: string) =>
+    `We have received your payment, but we could not confirm your seat in this batch. Our team will contact you at ${email} about it`,
   // Razorpay has the payment but has not reported it captured yet: the seat
   // is confirmed (and the email sent) only once it does
   confirmingTitle: 'Confirming your payment',

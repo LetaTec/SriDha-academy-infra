@@ -24,18 +24,23 @@ import {
   applyPaymentEvent,
   EVENT_SOURCE,
 } from '../modules/payments/payments.lifecycle.js';
+import { findCreditNoteByRefundId } from '../modules/finance/invoices/creditNotes.repository.js';
+import { reconcileMissingCreditNotes } from '../modules/finance/invoices/creditNotes.service.js';
 import { reconcilePendingRefunds } from '../modules/payments/payments.refunds.reconciliation.js';
 import { requestRefund } from '../modules/payments/payments.refunds.js';
 import { createScriptedRazorpay } from '../test/fakeRazorpay.js';
 import {
   captureQuotedPayment,
+  createInvoicedPayment,
   createQuotedPayment,
+  createTestRefund,
   recordTestApproval,
   TEST_LATER,
   TEST_PAID_AT,
 } from '../test/invoicing.js';
 import {
   asPostgresAdmin,
+  dropTestDatabase,
   postgresSuite,
   postgresUrl,
 } from '../test/postgres.js';
@@ -122,7 +127,7 @@ describe(
     after(async () => {
       await db?.close();
       await ownerDb?.close();
-      await asPostgresAdmin(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      await dropTestDatabase(database);
       for (const name of roles) {
         await asPostgresAdmin(`DROP ROLE IF EXISTS ${name}`);
       }
@@ -324,6 +329,68 @@ describe(
         `UPDATE payments SET tax_status = 'LEGACY_UNREVIEWED' WHERE id = $1 AND tax_status = 'PENDING_CONFIGURATION'`,
         [id],
       );
+    });
+
+    it('issues credit notes as the application role, which can add but never change or erase them', async () => {
+      await recordTestApproval(db);
+      const { payment, snapshot } = await createInvoicedPayment(db, config, {
+        at: PAID_AT,
+      });
+      const refundId = await createTestRefund(db, {
+        paymentId: payment.paymentId,
+        amountPaise: snapshot.totalAmountPaise,
+      });
+      const run = await reconcileMissingCreditNotes({
+        db,
+        config,
+        now: () => LATER,
+      });
+      // (also the earlier test's processed refund on its invoiced payment)
+      assert.ok(run.processed >= 1);
+      assert.equal(run.failed, 0);
+      assert.ok(await findCreditNoteByRefundId(db, refundId));
+
+      const refused = (target: Database, sql: string, pattern: RegExp) =>
+        assert.rejects(target.exec(sql), pattern, sql);
+      // As the application role: the privileges are gone, not only guarded
+      await refused(
+        db,
+        `UPDATE credit_notes SET reason = 'X'`,
+        /permission denied/,
+      );
+      await refused(db, 'DELETE FROM credit_notes', /permission denied/);
+      await refused(db, 'TRUNCATE credit_notes', /permission denied/);
+      await refused(
+        db,
+        `DELETE FROM credit_note_sequences`,
+        /Credit note sequence .* cannot be deleted/,
+      );
+      await refused(
+        db,
+        `UPDATE credit_note_sequences SET current_sequence = current_sequence + 5`,
+        /can only advance by one/,
+      );
+      // The owner is stopped by the triggers
+      await refused(
+        ownerDb,
+        `UPDATE credit_notes SET reason = 'X'`,
+        /immutable/,
+      );
+      await refused(ownerDb, 'DELETE FROM credit_notes', /immutable/);
+      // document_files (037) references credit_notes, so PostgreSQL refuses
+      // a lone TRUNCATE on it before the trigger runs; truncating both
+      // together skips that check and reaches the trigger
+      await refused(
+        ownerDb,
+        'TRUNCATE credit_notes',
+        /cannot be truncated|referenced in a foreign key/,
+      );
+      await refused(
+        ownerDb,
+        'TRUNCATE credit_notes, document_files',
+        /cannot be truncated/,
+      );
+      assert.deepEqual((await inspectApplicationRole(db)).problems, []);
     });
 
     it('stops start-up for every unsafe role configuration', async () => {

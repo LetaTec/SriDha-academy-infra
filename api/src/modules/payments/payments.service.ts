@@ -8,6 +8,7 @@ import type {
   CheckoutKind,
   CreateCheckoutRequest,
   CustomerType,
+  PaymentResult,
   PaymentStatus,
   VerifyPaymentRequest,
 } from '../../contracts/payments.js';
@@ -24,12 +25,11 @@ import { findUserIdByEmail } from '../auth/auth.repository.js';
 import { emailSchema, mobileSchema } from '../auth/auth.schema.js';
 import { USER_ROLE } from '../auth/roles.js';
 import { checkGstin } from '../finance/gstin.js';
-import { processEmailOutbox } from '../outbox/outbox.service.js';
 import { GST_STATE_CODE, INDIAN_STATES } from './indianStates.js';
 import {
   BATCH_AVAILABILITY,
   countActiveEnrolmentsForBatch,
-  getBatchRow,
+  lockBatchRow,
   resolveBatchAvailability,
   type Row,
 } from '../catalogue/catalogue.repository.js';
@@ -52,18 +52,23 @@ import {
 import type { PaymentGateway } from './gateway.js';
 import {
   applyPaymentEvent,
+  EVENT_OUTCOME,
   EVENT_SOURCE,
   PAYMENT_STATUS,
 } from './payments.lifecycle.js';
+import { syncPaymentRefundsFromGateway } from './payments.providerRefunds.js';
 import {
   findBatchForPurchase,
   findPaymentById,
+  findPaymentSeatStatus,
+  findSeatForRenewal,
   findPreRegistration,
   findTopicForPreRegistration,
   insertBuyerIfNew,
   insertPayment,
   insertPreRegistration,
-  setPreRegistrationStatus,
+  hasPreRegistrationPaymentUnderReview,
+  reopenPreRegistrationForPayment,
 } from './payments.repository.js';
 
 export const CHECKOUT_KIND = {
@@ -257,6 +262,16 @@ const toPurchaseTopic = (row: Row): Checkout['topic'] => ({
   level: row.t_level === null ? null : String(row.t_level),
 });
 
+// What checkout says when the email already holds this seat, or a payment
+// for it is being reviewed. Checkout is public (no sign-in), so the answer
+// must reveal nothing about another person's purchase: no reason, no ids.
+const checkoutUnavailable = () =>
+  new ApiError(
+    409,
+    ERROR_CODE.checkoutUnavailable,
+    'We could not start a payment for this email and selection. If you have already paid, please contact us',
+  );
+
 const requirePrice = (pricePaise: unknown) => {
   const amount = Number(pricePaise);
   if (pricePaise === null || !Number.isFinite(amount) || amount <= 0) {
@@ -280,13 +295,26 @@ const renewSeatHold = async (
 ) =>
   transaction(context.db, async tx => {
     const now = context.now();
-    const batch = await getBatchRow(tx, batchId);
+    // Locked like a new hold (see lockBatchRow)
+    const batch = await lockBatchRow(tx, batchId);
     if (!batch) {
       throw new ApiError(
         404,
         ERROR_CODE.batchNotFound,
         'This batch no longer exists',
       );
+    }
+
+    // Checked again under the lock: a capture may have confirmed this seat
+    // since the caller looked, or captured a payment that arrived after
+    // the batch filled (a payment exception the team is resolving). Either
+    // way a new order would take the buyer's money a second time.
+    const seat = await findSeatForRenewal(tx, enrolmentId);
+    if (seat.status === ENROLMENT_STATUS.confirmed) {
+      throw checkoutUnavailable();
+    }
+    if (seat.hasPaymentUnderReview) {
+      throw checkoutUnavailable();
     }
 
     const taken = await countActiveEnrolmentsForBatch(
@@ -336,12 +364,7 @@ const prepareEnrolment = async (
   const existing = await findEnrolmentForBatch(db, userId, batchId);
 
   if (existing?.status === ENROLMENT_STATUS.confirmed) {
-    throw new ApiError(
-      409,
-      ERROR_CODE.alreadyEnrolled,
-      'This email has already paid for this batch',
-      { enrolmentId: String(existing.id) },
-    );
+    throw checkoutUnavailable();
   }
 
   const enrolmentId =
@@ -392,25 +415,31 @@ const preparePreRegistration = async (
     }
 
     const amountPaise = requirePrice(topic.t_price_paise);
-    const existing = await findPreRegistration(tx, userId, topicId);
+    // Locked for the rest of the transaction: a capture confirming it and a
+    // second checkout for it run one after the other, so the checkout reads
+    // the committed status and can never reset a confirmed one
+    const existing = await findPreRegistration(tx, userId, topicId, {
+      lock: true,
+    });
 
     if (existing?.status === PRE_REGISTRATION_STATUS.confirmed) {
-      throw new ApiError(
-        409,
-        ERROR_CODE.alreadyPreRegistered,
-        'This email has already pre-registered for this topic',
-      );
+      throw checkoutUnavailable();
     }
 
     let preRegistrationId: string;
     if (existing) {
       preRegistrationId = String(existing.id);
-      await setPreRegistrationStatus(
+      // A payment captured for it and waiting for staff must not be paid again
+      if (await hasPreRegistrationPaymentUnderReview(tx, preRegistrationId)) {
+        throw checkoutUnavailable();
+      }
+      const reopened = await reopenPreRegistrationForPayment(
         tx,
         preRegistrationId,
         PRE_REGISTRATION_STATUS.pendingPayment,
         timestamp,
       );
+      if (!reopened) throw checkoutUnavailable();
     } else {
       preRegistrationId = randomUUID();
       await insertPreRegistration(tx, {
@@ -631,7 +660,7 @@ export const verifyPayment = async (
   context: AppContext,
   gateway: PaymentGateway,
   input: VerifyPaymentInput,
-): Promise<{ paymentId: string; status: PaymentStatus }> => {
+): Promise<PaymentResult> => {
   const payment = await findPaymentById(context.db, input.paymentId);
 
   if (!payment) {
@@ -642,8 +671,18 @@ export const verifyPayment = async (
     );
   }
 
+  // The answer says whether the seat is confirmed, not only whether money
+  // arrived: a payment for a batch that filled is PAID with no seat
+  const result = async (status: PaymentStatus): Promise<PaymentResult> => ({
+    paymentId: input.paymentId,
+    status,
+    seatConfirmed:
+      (await findPaymentSeatStatus(context.db, input.paymentId)) ===
+      ENROLMENT_STATUS.confirmed,
+  });
+
   if (payment.status === PAYMENT_STATUS.paid) {
-    return { paymentId: input.paymentId, status: PAYMENT_STATUS.paid };
+    return result(PAYMENT_STATUS.paid);
   }
 
   const isValid =
@@ -679,48 +718,73 @@ export const verifyPayment = async (
 
   const remote = await gateway.fetchPayment(input.providerPaymentId);
   if (remote) {
-    const result = await applyPaymentEvent(context, {
+    const isCapturedOrRefundedCapture =
+      remote.status === 'captured' ||
+      (remote.status === 'refunded' && remote.captured === true);
+    const refundedAtRazorpay =
+      remote.status === 'refunded' || (remote.amountRefundedPaise ?? 0) > 0;
+
+    const applied = await applyPaymentEvent(context, {
       provider: gateway.provider,
       source: EVENT_SOURCE.fetch,
-      eventId: `fetch:${remote.id}:${remote.status}`,
-      eventType: `payment.${remote.status}`,
+      eventId: isCapturedOrRefundedCapture
+        ? `fetch:${remote.id}:captured`
+        : `fetch:${remote.id}:${remote.status}`,
+      eventType: isCapturedOrRefundedCapture
+        ? 'payment.captured'
+        : `payment.${remote.status}`,
       providerPaymentId: remote.id,
       providerOrderId: remote.orderId,
       amountPaise: remote.amountPaise,
       currency: remote.currency,
+      providerAmountRefundedPaise: refundedAtRazorpay
+        ? (remote.amountRefundedPaise ?? remote.amountPaise)
+        : (remote.amountRefundedPaise ?? null),
       payload: {
         id: remote.id,
         order_id: remote.orderId,
         amount: remote.amountPaise,
         currency: remote.currency,
         status: remote.status,
+        captured: remote.captured ?? null,
+        amount_refunded: remote.amountRefundedPaise ?? null,
       },
     });
 
-    if (result.confirmedPaymentId) {
-      await sendPaymentConfirmation(context, result.confirmedPaymentId);
+    if (
+      isCapturedOrRefundedCapture &&
+      (applied.outcome === EVENT_OUTCOME.applied ||
+        applied.outcome === EVENT_OUTCOME.capturedThenRefunded) &&
+      (refundedAtRazorpay ||
+        applied.outcome === EVENT_OUTCOME.capturedThenRefunded)
+    ) {
+      // Best effort, and never allowed to fail the confirmation: the
+      // capture above is already committed. If Razorpay's refunds cannot be
+      // read right now, or the bookkeeping of the read fails, the open
+      // CAPTURED_THEN_REFUNDED exception (or the unimported refund events)
+      // keeps the payment in the urgent tier of the finance job, which
+      // retries with backoff. Razorpay's refund list is read in bounded pages
+      // (see gateway fetchPaymentRefunds).
+      try {
+        await syncPaymentRefundsFromGateway(
+          context,
+          gateway,
+          input.paymentId,
+          remote.id,
+        );
+      } catch (error) {
+        logger.error('payments.verify_refund_sync_failed', {
+          paymentId: input.paymentId,
+          providerPaymentId: remote.id,
+          error,
+        });
+      }
     }
+
+    // The confirmation email was queued in the capture transaction; the
+    // outbox worker sends it. Nothing here waits for the email provider.
   }
 
   const current = await findPaymentById(context.db, input.paymentId);
-  return {
-    paymentId: input.paymentId,
-    status: String(current?.status ?? payment.status) as PaymentStatus,
-  };
-};
-
-// Dispatches outbox emails immediately so that on happy paths the confirmation
-// email is sent with zero delay. If dispatch fails, the row remains in the
-// email_outbox table for the background worker to retry with exponential backoff.
-export const sendPaymentConfirmation = async (
-  context: AppContext,
-  _paymentId: string,
-) => {
-  if (!context.mailer) return;
-
-  try {
-    await processEmailOutbox(context);
-  } catch (error) {
-    logger.error('payments.outbox_process_failed', { error });
-  }
+  return result(String(current?.status ?? payment.status) as PaymentStatus);
 };

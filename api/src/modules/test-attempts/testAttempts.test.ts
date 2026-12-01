@@ -6,11 +6,7 @@ import {
   createFakeRazorpay,
   FAKE_RAZORPAY_KEY_SECRET as KEY_SECRET,
 } from '../../test/fakeRazorpay.js';
-import {
-  startTestServer,
-  type TestClient,
-  SIGN_UP_CONTACT,
-} from '../../test/testServer.js';
+import { startTestServer, type TestClient } from '../../test/testServer.js';
 
 const GST_TOPIC = 'topic_accounts_gst_class_11';
 // A topic with a ₹5 test
@@ -45,14 +41,11 @@ describe('topic test attempts', () => {
   let paymentCount = 0;
 
   const signUp = async (email: string) => {
-    const client = server.createClient();
-    const response = await client.request('POST', '/api/auth/sign-up', {
+    const { client } = await server.signUpStudent({
       fullName: 'Meera Iyer',
       email,
       password: 'correct-horse-1',
-      ...SIGN_UP_CONTACT,
     });
-    assert.equal(response.status, 201);
     return client;
   };
 

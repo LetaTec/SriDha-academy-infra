@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 
@@ -10,6 +11,7 @@ import {
 } from '@components/ui/Field/Field';
 import { Input } from '@components/ui/Input/Input';
 import { Select } from '@components/ui/Select/Select';
+import { Text } from '@components/ui/Text/Text';
 import { ACCOUNT_TEXT, AUTH_TEXT } from '@constants/auth';
 import {
   CHECKOUT_TEXT,
@@ -18,7 +20,7 @@ import {
 } from '@constants/payments';
 import type { IndianState } from '@contracts/payments';
 import { useApiForm } from '@hooks/useApiForm';
-import { signUpStudent, type AuthUser } from '@services/auth';
+import { confirmSignUp, requestSignUp, type AuthUser } from '@services/auth';
 
 // Mirrors the API's sign-up rules so mistakes show before sending
 const PASSWORD_MIN_LENGTH = 8;
@@ -41,17 +43,29 @@ const signUpSchema = z.object({
   password: z.string().min(PASSWORD_MIN_LENGTH, ACCOUNT_TEXT.passwordTooShort),
 });
 
+const codeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, ACCOUNT_TEXT.codeInvalid),
+});
+
 // The state starts empty, so the form holds more than it submits
 type SignUpFormInput = z.input<typeof signUpSchema>;
 type SignUpFormValues = z.output<typeof signUpSchema>;
+type CodeValues = z.infer<typeof codeSchema>;
 
-export type SignUpFormProps = {
-  onSignedUp: (user: AuthUser) => void;
-};
+// Who the code was sent to, and the password they chose (sent again with
+// the code, which ties the code to this person; kept only in memory)
+type PendingSignUp = { email: string; password: string };
 
-// Name, email, mobile, state, city, PIN code and a new password. Checkout
-// fills these in later. Nothing is emailed to check the address.
-export const SignUpForm = ({ onSignedUp }: SignUpFormProps) => {
+// Step one: name, email, contact details and a new password; the API emails
+// a code
+const DetailsStep = ({
+  onSent,
+}: {
+  onSent: (pending: PendingSignUp) => void;
+}) => {
   const {
     register,
     handleSubmit,
@@ -74,11 +88,12 @@ export const SignUpForm = ({ onSignedUp }: SignUpFormProps) => {
 
   const onSubmit = handleSubmit(async values => {
     clearFormError();
-
     try {
-      onSignedUp(
-        await signUpStudent({ ...values, state: values.state as IndianState }),
-      );
+      await requestSignUp({
+        ...values,
+        state: values.state as IndianState,
+      });
+      onSent({ email: values.email.trim(), password: values.password });
     } catch (error) {
       handleApiError(error);
     }
@@ -145,5 +160,86 @@ export const SignUpForm = ({ onSignedUp }: SignUpFormProps) => {
         </Button>
       </FieldFormActions>
     </FieldForm>
+  );
+};
+
+// Step two: the code from the email creates the account and signs in
+const CodeStep = ({
+  pending: { email, password },
+  onSignedUp,
+  onStartAgain,
+}: {
+  pending: PendingSignUp;
+  onSignedUp: (user: AuthUser) => void;
+  onStartAgain: () => void;
+}) => {
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+    formError,
+    clearFormError,
+    handleApiError,
+  } = useApiForm<CodeValues>({
+    resolver: zodResolver(codeSchema),
+    defaultValues: { code: '' },
+  });
+
+  const onSubmit = handleSubmit(async ({ code }) => {
+    clearFormError();
+    try {
+      onSignedUp(await confirmSignUp({ email, code, password }));
+    } catch (error) {
+      handleApiError(error);
+    }
+  });
+
+  return (
+    <FieldForm onSubmit={onSubmit}>
+      <Text as="p" tone="muted">
+        {ACCOUNT_TEXT.signUpCodeLead(email)}
+      </Text>
+      {formError ? <FieldStatus tone="error">{formError}</FieldStatus> : null}
+      <Input
+        label={ACCOUNT_TEXT.codeLabel}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        error={errors.code?.message}
+        {...register('code')}
+      />
+      <FieldFormActions
+        note={
+          <Button variant="plain" onClick={onStartAgain}>
+            {ACCOUNT_TEXT.useDifferentEmail}
+          </Button>
+        }
+      >
+        <Button type="submit" loading={isSubmitting} endIcon="arrowRight">
+          {ACCOUNT_TEXT.signUpConfirmSubmit}
+        </Button>
+      </FieldFormActions>
+    </FieldForm>
+  );
+};
+
+export type SignUpFormProps = {
+  onSignedUp: (user: AuthUser) => void;
+};
+
+// Name, email, mobile, state, city, PIN code and a new password, then the
+// 6-digit code emailed to prove the address; no account exists until the
+// code is confirmed. Checkout fills the contact details in later.
+export const SignUpForm = ({ onSignedUp }: SignUpFormProps) => {
+  const [pending, setPending] = useState<PendingSignUp | null>(null);
+
+  return pending ? (
+    <CodeStep
+      pending={pending}
+      onSignedUp={onSignedUp}
+      onStartAgain={() => setPending(null)}
+    />
+  ) : (
+    <DetailsStep onSent={setPending} />
   );
 };

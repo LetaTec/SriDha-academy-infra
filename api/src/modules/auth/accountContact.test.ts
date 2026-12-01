@@ -18,12 +18,12 @@ describe('account contact details and the billing address', () => {
   });
 
   it('keeps the mobile, state, city and PIN code from sign-up on the account', async () => {
-    const client = server.createClient();
-    const signUp = await client.request('POST', '/api/auth/sign-up', {
+    // Through the emailed code: the contact details wait with the request
+    // and land on the account when the code is confirmed
+    const { client, response: signUp } = await server.signUpStudent({
       fullName: 'Kavya Rao',
       email: 'kavya@example.com',
       password: 'correct-horse-1',
-      ...SIGN_UP_CONTACT,
     });
     assert.equal(signUp.status, 201);
     assert.deepEqual(signUp.body.user.contact, SIGN_UP_CONTACT);

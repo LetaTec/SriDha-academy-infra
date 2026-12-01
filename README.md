@@ -16,9 +16,7 @@ Sections, in order:
 
 ### Sign-in page
 
-1. **Sign-in or registration form**, with the four **topics running now** beside it (same hover subtopics).
-2. **Our model** — "Big Subjects. Broken Into Small Victories." with four cards: Big Subjects, Broken Into, Small Victories and Test Paper.
-3. **How SriDha Academy works**, in three chapters, and the footer.
+There is no student sign-in page any more: `/login`, `/register` and `/forgot-password` redirect to the homepage (`web/src/app/router.tsx`). The team signs in at `/admin-sign-in`.
 
 Student counselling is not offered and has been removed from the site and the API.
 
@@ -32,33 +30,35 @@ Student counselling is not offered and has been removed from the site and the AP
 
 ### Choosing a batch
 
-1. A student opens a topic or selects a batch, from the topic cards, the book or the batches page.
-2. The chosen batch is kept in the URL, so it survives page refreshes and the sign-in redirect.
-3. Once signed in, they see **Review your selection**: the topic, the lessons it includes, the schedule and the price.
-4. **Reserve seat** creates a real enrolment with status "payment pending". The student can then see it under **My learning**.
+1. A visitor opens a topic or selects a batch, from the topic cards, the book or the batches page.
+2. The chosen topic and batch are kept in the URL (`/checkout?topic=…&batch=…`), so they survive a page refresh.
+3. Paying needs no account: on the checkout page the buyer gives their name, email and mobile number and pays through Razorpay, and the seat belongs to that email (Verified in source: the comment above `routes` in `web/src/app/router.tsx`; `POST /api/payments/checkout` and `/verify` are public).
+4. An unpaid seat is held for 30 minutes. A paid seat is confirmed, or, if it cannot be (a duplicate, a full or closed batch, a refund), becomes a payment exception for staff: see `docs/payment-operations.md`.
 
 Full, closed, inactive and upcoming batches show their status and cannot be selected.
 
 ### Pages
 
-The site is open to everyone. The homepage starts with "Search your topic"; an account is asked for only when paying (on the checkout page, which offers sign-in and registration in place) and on the pages that list a student's own seats.
+The site is open to everyone and students never sign in. Only the team signs in, with an emailed link (Verified in source: `web/src/app/router.tsx`, `web/src/constants/routes.ts`).
 
-| Path              | Who                | What                                                             |
-| ----------------- | ------------------ | ---------------------------------------------------------------- |
-| `/`               | anyone             | Homepage: "Search your topic", topic details and batch selection |
-| `/topics`         | anyone             | Every topic, with search and filters                             |
-| `/batches`        | anyone             | Every topic batch with full details                              |
-| `/about`          | anyone             | Motive, inspiration, how we teach and the tutors                 |
-| `/ai-test`        | anyone             | AI test papers: coming soon, with build progress                 |
-| `/model-paper`    | anyone             | AI model papers: coming soon, build progress and the waitlist    |
-| `/my-learning`    | students           | The student's reserved seats. Signed out, the page shows sign-in |
-| `/reset-password` | anyone with a link | Choose a new password from a reset email                         |
+| Path                                    | Who              | What                                                             |
+| --------------------------------------- | ---------------- | ---------------------------------------------------------------- |
+| `/`                                     | anyone           | Homepage: "Search your topic", topic details and batch selection |
+| `/topics`                               | anyone           | Every topic, with search and filters                             |
+| `/batches`                              | anyone           | Every topic batch with full details                              |
+| `/about`                                | anyone           | Motive, inspiration, how we teach and the tutors                 |
+| `/ai-test`                              | anyone           | AI test papers: coming soon                                      |
+| `/topic-tests`, `/topic-tests/:topicId` | anyone           | Topic tests                                                      |
+| `/checkout`                             | anyone           | Pay for a seat or a pre-registration, with no account            |
+| `/terms`, `/contact`                    | anyone           | Policy pages                                                     |
+| `/admin-sign-in`                        | team             | Request and use the emailed sign-in link                         |
+| `/team/orders`, `/team/refunds`         | team (signed in) | Orders and the refunds desk                                      |
 
-The old `/login`, `/register` and `/forgot-password` addresses open the homepage. Choosing a batch and paying keep the topic and batch in the URL (`/checkout?topic=…&batch=…`), so signing in on the checkout page carries on with the same batch. Clicking a topic or batch in either search box opens its checkout page directly.
+**Redirects.** `/login`, `/register`, `/forgot-password`, `/reset-password`, `/my-learning` and `/refund-policy` now redirect to `/`; `/model-paper` redirects to `/topic-tests`. Old emails and bookmarks therefore land on the homepage.
 
 ### Tests
 
-- **API:** integration tests cover registration, login, sessions, password reset, the catalogue, enrolment rules and the waitlist.
+- **API:** integration tests cover registration, login, sessions, password reset, staff sign-in, rate limits, the catalogue, enrolment rules, payments and refunds, and the waitlist.
 - **Website:** Vitest covers the book, formatters and the selection-through-sign-in flow.
 - **Browser:** Playwright runs the full student journey, the book's stability and the sign-in gate in Chrome at desktop and mobile sizes.
 
@@ -77,14 +77,18 @@ Student photographs are used under [CC BY 2.0](https://creativecommons.org/licen
 
 ## Structure
 
-| Folder          | What it is                                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `api/`          | Node 24 / Express 5 / TypeScript API on PostgreSQL. Auth, sessions, catalogue, checkout and payments, enquiries. |
-| `web/`          | Vite / React 19 / TypeScript / CSS Modules website.                                                              |
-| `AGENTS.md`     | Codebase rules (pro-web conventions adapted to SriDha Academy).                                                  |
-| `DEPLOYMENT.md` | Production deployment guide for Cloudflare Pages and environment configuration.                                  |
+| Folder                        | What it is                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `api/`                        | Node / Express 5 / TypeScript API on PostgreSQL. Auth, sessions, catalogue, checkout and payments, enquiries. |
+| `web/`                        | Vite / React 19 / TypeScript / CSS Modules website.                                                           |
+| `AGENTS.md`                   | Codebase rules (pro-web conventions adapted to SriDha Academy).                                               |
+| `DEPLOYMENT.md`               | Production deployment guide for Cloudflare Pages and environment configuration.                               |
+| `docs/`                       | Technical documents; start at `docs/README.md`. Payment operations: `docs/payment-operations.md`.             |
+| `OWNER_DECISIONS_REQUIRED.md` | Open owner and CA decisions (tax, refunds, staff access).                                                     |
 
 ## Getting started
+
+**Node version.** `.nvmrc` is `24` (CI uses it) and `package.json` engines require `>=22.13.0`; either works locally. The version used on Render and Cloudflare Pages is an owner/deploy decision (see `docs/deployment.md`).
 
 ```bash
 npm install
@@ -110,7 +114,7 @@ GitHub Actions runs lint, typecheck, unit tests, the build and the browser tests
 
 ## Learning model
 
-The catalogue is stored as **Subject → Chapter → Topic → Lesson → Batch**, but students only ever see and choose topics; subjects are never shown or sold. The homepage book previews up to four batches (two per page); **Explore more batches** opens `/batches`, which is only available to signed-in students — visitors are sent to sign in first and returned afterwards. Students select a batch of a single topic; each batch lists exactly which lessons it covers. A topic offering is never presented as a complete subject.
+The catalogue is stored as **Subject → Chapter → Topic → Lesson → Batch**, but students only ever see and choose topics; subjects are never shown or sold. The homepage book previews up to four batches (two per page); **Explore more batches** opens `/batches`, which is open to everyone. Students choose a batch of a single topic; each batch lists exactly which lessons it covers. A topic offering is never presented as a complete subject.
 
 ## Identity and data model
 
@@ -120,62 +124,86 @@ The catalogue is stored as **Subject → Chapter → Topic → Lesson → Batch*
 - The 156 topics are listed once, in `api/src/db/topicLibrary.ts` (name, class, lessons, and an icon and rank for featured topics). The seed writes them to the database and the website reads them from `GET /api/catalogue`.
 - `enrolments` link `user_id` → `batch_id`, with `UNIQUE(user_id, batch_id)` and status `PENDING_PAYMENT | CONFIRMED | CANCELLED`.
 - `pre_registrations` hold a student's paid place on a topic without batches yet. `payments` record each Razorpay order (`CREATED | PAID`) against one enrolment or pre-registration; card and UPI details never reach the API.
-- An unpaid enrolment holds its seat for 30 minutes; after that it stops counting against the batch, and the student can still finish paying from My learning.
+- An unpaid enrolment holds its seat for 30 minutes; after that it stops counting against the batch, and the buyer can start checkout again for the same seat (unless a payment for it is under review).
 - `enquiries` store AI model paper waitlist sign-ups (type `MODEL_PAPER_WAITLIST`). They link to `user_id` when the visitor is signed in.
 - Batch availability (`OPEN | FULL | CLOSED | UPCOMING | INACTIVE`) is computed on the server from the stored status, the start date and the live seat count.
 
 ## Authentication
 
-- Email and password, hashed with scrypt.
-- Sessions are opaque random tokens in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production). Only the token's SHA-256 is stored.
+- Staff (`SUPER_ADMIN`, `FINANCE_ADMIN`, `OPERATIONS_ADMIN`) sign in **only** with a one-time link emailed to them (`/admin-sign-in`). Password login and change-password are refused for staff with the same generic 401 as an unknown email. Staff emails come from `SUPER_ADMIN_EMAILS`, `FINANCE_ADMIN_EMAILS` and `OPERATIONS_ADMIN_EMAILS` (one role per email). Any role change deletes that user's sessions (Verified in source: `api/src/modules/auth/auth.service.ts`, `roles.ts`).
+- Passwords (where an account has one) are hashed with **scrypt** (`api/src/modules/auth/password.ts`; not Argon2id). The website no longer offers student sign-in, but the API's sign-up, login and reset routes still exist.
+- **Email is verified before an account exists.** `POST /api/auth/sign-up` emails a 6-digit code (valid 15 minutes, 5 tries) and creates nothing; `POST /api/auth/sign-up/confirm` creates the account and starts a session. This is built (DEC-031).
+- **Password reset uses a 6-digit code emailed to the user, valid for 15 minutes with 5 tries**, claimed once atomically (`auth.service.ts:63-65`). A reset signs the account out everywhere.
+- Sessions are opaque random tokens in an `httpOnly` cookie (`leta_session`). The `SameSite` attribute defaults to `None` in production (with `Secure` and `Partitioned`) and to `Lax` in development; `COOKIE_SAMESITE` overrides it. Only the token's SHA-256 is stored.
 - Session lifetime is `SESSION_TTL_DAYS`, or `SESSION_REMEMBER_TTL_DAYS` with "Keep me signed in".
-- An expired or revoked session answers `401 SESSION_EXPIRED`. The website then clears local state and tells the student.
+- An expired or revoked session answers `401 SESSION_EXPIRED`.
 - State-changing requests from other origins are rejected (`ORIGIN_NOT_ALLOWED`).
-- Password reset uses single-use tokens that expire after 1 hour. A reset signs the account out everywhere.
+- Each endpoint has its own rate limiter (15-minute windows); login and change-password count failed attempts only. `trust proxy` is `1` (see `docs/deployment.md` for the Cloudflare case).
 
 ## API
 
 All errors use `{ message, code, details }`.
 
-| Method | Path                               | Auth    | Purpose                                           |
-| ------ | ---------------------------------- | ------- | ------------------------------------------------- |
-| GET    | `/api/health`                      | –       | Health check                                      |
-| POST   | `/api/auth/register`               | –       | Create account and student profile, start session |
-| POST   | `/api/auth/login`                  | –       | Start session                                     |
-| POST   | `/api/auth/logout`                 | –       | End session                                       |
-| GET    | `/api/auth/session`                | session | Current user (session restore)                    |
-| POST   | `/api/auth/password-reset`         | –       | Email a reset link (always 202)                   |
-| POST   | `/api/auth/password-reset/confirm` | –       | Set a new password with a reset token             |
-| GET    | `/api/catalogue`                   | –       | Public catalogue tree with live availability      |
-| GET    | `/api/enrolments`                  | session | The signed-in student's enrolments                |
-| GET    | `/api/pre-registrations`           | session | The signed-in student's pre-registrations         |
-| POST   | `/api/payments/checkout`           | session | Start a seat or pre-registration and its order    |
-| POST   | `/api/payments/verify`             | session | Confirm a payment from Razorpay's signature       |
-| POST   | `/api/payments/webhook`            | –       | Razorpay confirms captured payments (signed)      |
-| GET    | `/api/admin/orders`                | admin   | Every order, for the team                         |
-| POST   | `/api/enquiries`                   | –       | Join the AI model paper waitlist                  |
+| Method   | Path                                          | Auth                                            | Purpose                                                                                    |
+| -------- | --------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| GET      | `/api/health`                                 | –                                               | Health check                                                                               |
+| POST     | `/api/auth/sign-up`                           | –                                               | Email a 6-digit code to a new email (always 202)                                           |
+| POST     | `/api/auth/sign-up/confirm`                   | –                                               | Code and password: create account, start session                                           |
+| POST     | `/api/auth/login`                             | –                                               | Start session (refused for staff roles)                                                    |
+| POST     | `/api/auth/logout`                            | –                                               | End session                                                                                |
+| GET      | `/api/auth/session`                           | session                                         | Current user (session restore)                                                             |
+| POST     | `/api/auth/change-password`                   | session                                         | Change password (refused for staff roles)                                                  |
+| POST     | `/api/auth/password-reset`                    | –                                               | Email a 6-digit reset code (always 202)                                                    |
+| POST     | `/api/auth/password-reset/confirm`            | –                                               | Set a new password with the code                                                           |
+| POST     | `/api/auth/admin-sign-in`                     | –                                               | Email a staff sign-in link                                                                 |
+| POST     | `/api/auth/admin-sign-in/confirm`             | –                                               | Use the link's token, start a session                                                      |
+| GET      | `/api/catalogue`                              | –                                               | Public catalogue tree with live availability                                               |
+| GET      | `/api/enrolments`                             | session                                         | The signed-in user's enrolments                                                            |
+| GET      | `/api/pre-registrations`                      | session                                         | The signed-in user's pre-registrations                                                     |
+| POST     | `/api/payments/checkout`                      | – (public)                                      | Start a seat or pre-registration and its order (409 `CHECKOUT_UNAVAILABLE` when it cannot) |
+| POST     | `/api/payments/verify`                        | – (public)                                      | Confirm a payment from Razorpay's signature                                                |
+| POST     | `/api/payments/webhook`                       | signature                                       | Razorpay events (signed with `RAZORPAY_WEBHOOK_SECRET`)                                    |
+| POST     | `/api/enquiries`                              | –                                               | Join the AI model paper waitlist                                                           |
+| GET      | `/api/admin/orders`                           | `viewPayments`                                  | Every order, for the team                                                                  |
+| POST     | `/api/finance/payments/:paymentId/refunds`    | `manageRefunds`                                 | Request a refund                                                                           |
+| POST     | `/api/finance/refunds/reconcile`              | `manageRefunds`                                 | Reconcile pending refunds now                                                              |
+| GET      | `/api/finance/refunds`, `/refunds/:id`        | `viewPayments`                                  | Refunds desk                                                                               |
+| GET      | `/api/finance/refund-exceptions`              | `viewPayments`                                  | Refund exceptions                                                                          |
+| POST     | `/api/finance/refund-exceptions/:id/resolve`  | `manageRefunds`                                 | Resolve a refund exception                                                                 |
+| GET      | `/api/finance/payment-exceptions`             | `viewPayments`                                  | Captured payments that could not confirm a seat                                            |
+| POST     | `/api/finance/payment-exceptions/:id/resolve` | `manageRefunds`                                 | Resolve a payment exception                                                                |
+| GET      | `/api/finance/reconciliation-quarantine`      | `viewPayments`                                  | Payments background reconciliation gave up on                                              |
+| GET      | `/api/finance/audit-log`                      | `viewAuditLog`                                  | Append-only audit trail (super admin)                                                      |
+| GET      | `/api/finance/reports/historical-payments`    | `viewFinanceReports`                            | Historical payments report                                                                 |
+| GET      | `/api/finance/invoices/:paymentId`            | `viewFinanceReports`                            | An issued invoice (none while invoicing is off)                                            |
+| GET/POST | `/api/finance/tax-approvals`                  | `viewFinanceReports` / `manageTaxConfiguration` | Read, or record, the CA's tax approval                                                     |
+
+Permissions (Verified in source: `api/src/modules/auth/permissions.ts`): `viewPayments`, `manageRefunds` and `viewFinanceReports` belong to super admin and finance admin; `viewAuditLog` and `manageTaxConfiguration` to super admin only; `OPERATIONS_ADMIN` holds none.
 
 Request and response shapes are defined once in `api/src/contracts` and shared with the website. Every response carries an `X-Request-Id` header that matches the API's log lines.
 
 ## Environment
 
-See `api/.env.example` and `web/.env.example`.
+See `api/.env.example`, `web/.env.example` and the full reference in `docs/environment-variables.md`.
 
-| Variable                                           | Required   | Notes                                                                                    |
-| -------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------- |
-| `NODE_ENV`                                         | yes        | `production` enables secure cookies and stricter checks                                  |
-| `PORT`                                             | no         | Default 4000                                                                             |
-| `DATABASE_URL`                                     | production | PostgreSQL connection string. Unset: in-memory PGlite                                    |
-| `WEB_ORIGIN`                                       | production | Public site origin, e.g. `https://letaed.com`. Used for the origin check and reset links |
-| `SESSION_TTL_DAYS` / `SESSION_REMEMBER_TTL_DAYS`   | no         | Defaults 1 / 30                                                                          |
-| `MAIL_TRANSPORT` / `RESEND_API_KEY` / `EMAIL_FROM` | for emails | `resend` sends password resets, admin sign-in links and payment confirmations            |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`          | production | Without them (development only) checkout runs in test mode                               |
-| `RAZORPAY_WEBHOOK_SECRET`                          | production | Secret of the webhook for `/api/payments/webhook`                                        |
-| `SUPER_ADMIN_EMAILS`                               | no         | Comma-separated team emails; they sign in with an emailed link                           |
-| `LOG_LEVEL`                                        | no         | Default `info`                                                                           |
-| `SENTRY_DSN` / `VITE_SENTRY_DSN`                   | no         | Error reports for the API / website. Unset: nothing is sent                              |
-| `SERVE_WEB_DIST`                                   | no         | `true` serves `web/dist` from the API, so one origin is deployed                         |
-| `VITE_API_URL`                                     | no         | Web build only. Default `/api`                                                           |
+| Variable                                                                  | Required   | Notes                                                                                                      |
+| ------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                                | yes        | `production` enables secure cookies and stricter checks                                                    |
+| `PORT`                                                                    | no         | Default 4000                                                                                               |
+| `DATABASE_URL`                                                            | production | PostgreSQL connection string. Unset: in-memory PGlite                                                      |
+| `WEB_ORIGIN`                                                              | production | Public site origin, e.g. `https://sridhaacademy.com`. Used for the origin check and the staff sign-in link |
+| `MIGRATION_DATABASE_URL`                                                  | production | Owner role for migrations; `DATABASE_URL` must be a different, restricted role (`docs/database-roles.md`)  |
+| `SESSION_TTL_DAYS` / `SESSION_REMEMBER_TTL_DAYS`                          | no         | Defaults 1 / 30                                                                                            |
+| `MAIL_TRANSPORT` / `RESEND_API_KEY` / `EMAIL_FROM`                        | for emails | `resend` sends sign-up and reset codes, admin sign-in links and payment confirmations                      |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`                                 | production | Without them (development only) checkout runs in test mode                                                 |
+| `RAZORPAY_WEBHOOK_SECRET`                                                 | production | Secret of the webhook for `/api/payments/webhook`                                                          |
+| `SUPER_ADMIN_EMAILS` / `FINANCE_ADMIN_EMAILS` / `OPERATIONS_ADMIN_EMAILS` | no         | Comma-separated team emails per role; they sign in with an emailed link                                    |
+| `FINANCE_NOTIFICATION_EMAILS`                                             | no         | Receive an internal copy of each payment confirmation                                                      |
+| `INVOICING_ENABLED`                                                       | no         | Keep `false` (see `OWNER_DECISIONS_REQUIRED.md`)                                                           |
+| `LOG_LEVEL`                                                               | no         | Default `info`                                                                                             |
+| `SENTRY_DSN` / `VITE_SENTRY_DSN`                                          | no         | Error reports for the API / website. Unset: nothing is sent                                                |
+| `SERVE_WEB_DIST`                                                          | no         | `true` serves `web/dist` from the API, so one origin is deployed                                           |
+| `VITE_API_URL`                                                            | no         | Web build only. Default `/api`                                                                             |
 
 In production the website is on Cloudflare Pages and the API on Render; see `DEPLOYMENT.md`.
 
@@ -183,5 +211,4 @@ In production the website is on Cloudflare Pages and the API on Render; see `DEP
 
 - **Teacher accounts.** Batches name their instructor as text; teachers do not sign in yet.
 - **Real content.** Faculty names and lesson durations are not configured; the site shows "To be announced". Team profiles are placeholders.
-- **Email verification.**
 - **AI test papers and AI model papers.** The site presents them as planned; only the waitlist is functional.

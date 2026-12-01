@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { canViewMyBatches } from '@/access/account';
 import { canAnswerPapers } from '@/access/papers';
 import { AccountDialog } from '@components/auth/AccountDialog/AccountDialog';
-import { PasswordField } from '@components/auth/PasswordField/PasswordField';
 import { Button, ButtonRouteLink } from '@components/ui/Button/Button';
 import { Checkbox } from '@components/ui/Checkbox/Checkbox';
 import { EmptyState } from '@components/ui/EmptyState/EmptyState';
@@ -40,7 +39,6 @@ import { APP_ROUTES, toTopicTest } from '@constants/routes';
 import { useAuth } from '@context/AuthContext';
 import { useApiForm } from '@hooks/useApiForm';
 import { useRefreshAfterPayment } from '@hooks/useRefreshAfterPayment';
-import { signUpStudent } from '@services/auth';
 import { useTopicPreviews } from '@hooks/useTopicPreviews';
 import { useTopicTests } from '@hooks/useTopicTests';
 import {
@@ -68,8 +66,6 @@ import styles from './CheckoutPage.module.css';
 const cn = cx.bind(styles);
 
 const TITLE_ID = 'checkout-title';
-// The API's minimum for a new password
-const PASSWORD_MIN_LENGTH = 8;
 const FORM_ID = 'checkout-form';
 
 const billingSchema = z
@@ -97,7 +93,6 @@ const billingSchema = z
     purchaseOrderReference: z.string().trim().max(60).optional(),
     agreed: z.boolean().refine(Boolean, CHECKOUT_TEXT.agreeRequired),
     // A visitor creates their account with the order; checked on submit
-    password: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.customerType === CUSTOMER_TYPE.business) {
@@ -153,6 +148,8 @@ type Stage =
   | { name: 'details' }
   // The confirmation goes to the email the student paid with
   | { name: 'paid'; checkout: Checkout; email: string }
+  // Paid, but the batch filled first: the team follows up
+  | { name: 'paidSeatPending'; checkout: Checkout; email: string }
   // Authorised by Razorpay, capture not reported yet
   | { name: 'confirming'; checkout: Checkout; email: string }
   // Test mode: the seat is held until the team collects payment
@@ -309,7 +306,8 @@ const CheckoutDetails = ({
   const batchFieldName = useId();
   const auth = useAuth();
   const [isAccountOpen, setIsAccountOpen] = useState(false);
-  // A visitor's account is made with the order: they choose a password
+  // Seats can be paid for as a guest; a topic test belongs to an account,
+  // which a visitor makes first (sign-up proves the email with a code)
   const isSignedIn = canAnswerPapers(auth);
   const testQuestionCount = findTopicTestSize(preview.catalogueTopicId) ?? 0;
   const testMinutes = TOPIC_TEST_DURATION_SECONDS / 60;
@@ -329,7 +327,10 @@ const CheckoutDetails = ({
     null;
   const price = isTest ? preview.testPrice : topic.price;
   const amount = price ? formatPrice(price) : null;
-  const canPay = Boolean(amount) && (!isEnrolment || batch !== null);
+  const canPay =
+    Boolean(amount) &&
+    (!isEnrolment || batch !== null) &&
+    (!isTest || isSignedIn);
 
   const {
     register,
@@ -341,7 +342,6 @@ const CheckoutDetails = ({
     handleApiError,
     getValues,
     setValue,
-    setError,
   } = useApiForm<BillingFormInput, BillingFormValues>({
     resolver: zodResolver(billingSchema),
     defaultValues: {
@@ -358,7 +358,6 @@ const CheckoutDetails = ({
       gstin: '',
       purchaseOrderReference: '',
       agreed: false,
-      password: '',
     },
   });
 
@@ -384,148 +383,126 @@ const CheckoutDetails = ({
   const customerType = watch('customerType');
   const isBusiness = customerType === CUSTOMER_TYPE.business;
 
-  const onSubmit = handleSubmit(
-    async ({ agreed: _agreed, password, ...billing }) => {
-      clearFormError();
-      setPaymentError(null);
+  const onSubmit = handleSubmit(async ({ agreed: _agreed, ...billing }) => {
+    clearFormError();
+    setPaymentError(null);
 
-      // A visitor's account is created first, with the same details, so the
-      // seat or test is theirs and shows under My batches
-      if (!isSignedIn) {
-        if (!password || password.length < PASSWORD_MIN_LENGTH) {
-          setError('password', { message: CHECKOUT_TEXT.passwordTooShort });
-          return;
-        }
-        try {
-          auth.login(
-            await signUpStudent({
-              fullName: billing.fullName,
-              email: billing.email,
-              password,
-              mobile: billing.mobile,
-              state: billing.state as IndianState,
-              city: billing.city,
-              pinCode: billing.pinCode,
-            }),
-          );
-        } catch (error) {
-          handleApiError(error);
-          return;
-        }
-      }
+    const isBusinessBuyer = billing.customerType === CUSTOMER_TYPE.business;
+    const billingPayload: BillingDetails = {
+      customerType: billing.customerType,
+      fullName: billing.fullName,
+      email: billing.email,
+      mobile: billing.mobile,
+      ...(isBusinessBuyer && billing.addressLine1?.trim()
+        ? { addressLine1: billing.addressLine1.trim() }
+        : {}),
+      ...(isBusinessBuyer && billing.addressLine2?.trim()
+        ? { addressLine2: billing.addressLine2.trim() }
+        : {}),
+      state: billing.state as IndianState,
+      city: billing.city,
+      pinCode: billing.pinCode,
+      ...(isBusinessBuyer
+        ? {
+            businessLegalName: billing.businessLegalName?.trim(),
+            gstin: billing.gstin?.trim().toUpperCase(),
+            ...(billing.purchaseOrderReference?.trim()
+              ? {
+                  purchaseOrderReference: billing.purchaseOrderReference.trim(),
+                }
+              : {}),
+          }
+        : {}),
+    };
 
-      const isBusinessBuyer = billing.customerType === CUSTOMER_TYPE.business;
-      const billingPayload: BillingDetails = {
-        customerType: billing.customerType,
-        fullName: billing.fullName,
-        email: billing.email,
-        mobile: billing.mobile,
-        ...(isBusinessBuyer && billing.addressLine1?.trim()
-          ? { addressLine1: billing.addressLine1.trim() }
-          : {}),
-        ...(isBusinessBuyer && billing.addressLine2?.trim()
-          ? { addressLine2: billing.addressLine2.trim() }
-          : {}),
-        state: billing.state as IndianState,
-        city: billing.city,
-        pinCode: billing.pinCode,
-        ...(isBusinessBuyer
+    try {
+      const checkout = await createCheckout(
+        isTest
           ? {
-              businessLegalName: billing.businessLegalName?.trim(),
-              gstin: billing.gstin?.trim().toUpperCase(),
-              ...(billing.purchaseOrderReference?.trim()
-                ? {
-                    purchaseOrderReference:
-                      billing.purchaseOrderReference.trim(),
-                  }
-                : {}),
+              kind: CHECKOUT_KIND.testAttempt,
+              topicId: topic.id,
+              ...billingPayload,
             }
-          : {}),
-      };
-
-      try {
-        const checkout = await createCheckout(
-          isTest
+          : isEnrolment && batch
             ? {
-                kind: CHECKOUT_KIND.testAttempt,
-                topicId: topic.id,
+                kind: CHECKOUT_KIND.enrolment,
+                batchId: batch.id,
                 ...billingPayload,
               }
-            : isEnrolment && batch
-              ? {
-                  kind: CHECKOUT_KIND.enrolment,
-                  batchId: batch.id,
-                  ...billingPayload,
-                }
-              : {
-                  kind: CHECKOUT_KIND.preRegistration,
-                  topicId: topic.id,
-                  ...billingPayload,
-                },
-        );
+            : {
+                kind: CHECKOUT_KIND.preRegistration,
+                topicId: topic.id,
+                ...billingPayload,
+              },
+      );
 
-        if (checkout.provider.name !== PAYMENT_PROVIDER.razorpay) {
-          refreshAfterPayment();
-          setStage({ name: 'pending', checkout });
-          return;
-        }
-
-        const result = await payWithRazorpay(checkout, billingPayload).catch(
-          () => {
-            setPaymentError(CHECKOUT_TEXT.loadFailed);
-            return null;
-          },
-        );
-
-        if (!result || result.status === 'closed') {
-          // Closed after a declined attempt: say why, so they can try again
-          if (result?.failureReason) {
-            setPaymentError(CHECKOUT_TEXT.paymentFailed(result.failureReason));
-          }
-          return;
-        }
-
-        const payment = await verifyPayment(result.verification).catch(() => {
-          throw new Error(CHECKOUT_TEXT.verifyFailed);
-        });
+      if (checkout.provider.name !== PAYMENT_PROVIDER.razorpay) {
         refreshAfterPayment();
-        // Paid only once Razorpay reports the capture; until then the
-        // student is told it is being confirmed, never that the seat is theirs
-        setStage(
-          payment.status === PAYMENT_STATUS.paid
-            ? { name: 'paid', checkout, email: billing.email }
-            : { name: 'confirming', checkout, email: billing.email },
-        );
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message === CHECKOUT_TEXT.verifyFailed
-        ) {
-          setPaymentError(CHECKOUT_TEXT.verifyFailed);
-        } else {
-          handleApiError(error);
-        }
+        setStage({ name: 'pending', checkout });
+        return;
       }
-    },
-  );
+
+      const result = await payWithRazorpay(checkout, billingPayload).catch(
+        () => {
+          setPaymentError(CHECKOUT_TEXT.loadFailed);
+          return null;
+        },
+      );
+
+      if (!result || result.status === 'closed') {
+        // Closed after a declined attempt: say why, so they can try again
+        if (result?.failureReason) {
+          setPaymentError(CHECKOUT_TEXT.paymentFailed(result.failureReason));
+        }
+        return;
+      }
+
+      const payment = await verifyPayment(result.verification).catch(() => {
+        throw new Error(CHECKOUT_TEXT.verifyFailed);
+      });
+      refreshAfterPayment();
+      // Paid only once Razorpay reports the capture; until then the
+      // student is told it is being confirmed, never that the seat is theirs
+      setStage(
+        payment.status !== PAYMENT_STATUS.paid
+          ? { name: 'confirming', checkout, email: billing.email }
+          : payment.seatConfirmed
+            ? { name: 'paid', checkout, email: billing.email }
+            : { name: 'paidSeatPending', checkout, email: billing.email },
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === CHECKOUT_TEXT.verifyFailed
+      ) {
+        setPaymentError(CHECKOUT_TEXT.verifyFailed);
+      } else {
+        handleApiError(error);
+      }
+    }
+  });
 
   if (stage.name !== 'details') {
     const isPaid = stage.name === 'paid';
     const title = isPaid
       ? CHECKOUT_TEXT.paidTitle
-      : stage.name === 'confirming'
-        ? CHECKOUT_TEXT.confirmingTitle
-        : CHECKOUT_TEXT.pendingTitle;
+      : stage.name === 'paidSeatPending'
+        ? CHECKOUT_TEXT.paidSeatPendingTitle
+        : stage.name === 'confirming'
+          ? CHECKOUT_TEXT.confirmingTitle
+          : CHECKOUT_TEXT.pendingTitle;
     const message =
-      stage.name === 'confirming'
-        ? CHECKOUT_TEXT.confirmingMessage(stage.email)
-        : !isPaid
-          ? CHECKOUT_TEXT.pendingMessage
-          : isTest
-            ? TEST_CHECKOUT_TEXT.paid
-            : stage.checkout.batch
-              ? CHECKOUT_TEXT.paidEnrolment(stage.checkout.batch.name)
-              : CHECKOUT_TEXT.paidPreRegistration;
+      stage.name === 'paidSeatPending'
+        ? CHECKOUT_TEXT.paidSeatPendingMessage(stage.email)
+        : stage.name === 'confirming'
+          ? CHECKOUT_TEXT.confirmingMessage(stage.email)
+          : !isPaid
+            ? CHECKOUT_TEXT.pendingMessage
+            : isTest
+              ? TEST_CHECKOUT_TEXT.paid
+              : stage.checkout.batch
+                ? CHECKOUT_TEXT.paidEnrolment(stage.checkout.batch.name)
+                : CHECKOUT_TEXT.paidPreRegistration;
     return (
       <div className={cn('result')}>
         <StatusDot color={isPaid ? 'positive' : 'warning'} label={title} />
@@ -795,30 +772,22 @@ const CheckoutDetails = ({
                 {...register('city')}
               />
             </div>
-            {/* A visitor chooses a password here: paying also creates
-                their account, with these details */}
-            <div className={cn({ fieldPair: !isSignedIn })}>
-              <Input
-                label={CHECKOUT_TEXT.pinCodeLabel}
-                placeholder={CHECKOUT_TEXT.pinCodePlaceholder}
-                autoComplete="postal-code"
-                inputMode="numeric"
-                error={errors.pinCode?.message}
-                {...register('pinCode')}
-              />
-              {isSignedIn ? null : (
-                <PasswordField
-                  label={CHECKOUT_TEXT.createPasswordLabel}
-                  autoComplete="new-password"
-                  error={errors.password?.message}
-                  {...register('password')}
-                />
-              )}
-            </div>
+            <Input
+              label={CHECKOUT_TEXT.pinCodeLabel}
+              placeholder={CHECKOUT_TEXT.pinCodePlaceholder}
+              autoComplete="postal-code"
+              inputMode="numeric"
+              error={errors.pinCode?.message}
+              {...register('pinCode')}
+            />
+            {/* A visitor pays as a guest for a seat; an account (made with
+                an emailed code) is needed to see My batches or buy a test */}
             {isSignedIn ? null : (
               <div className={cn('accountNote')}>
                 <Text as="p" variant="small" tone="muted">
-                  {CHECKOUT_TEXT.createAccountNote}
+                  {isTest
+                    ? TEST_CHECKOUT_TEXT.needsAccount
+                    : CHECKOUT_TEXT.createAccountNote}
                 </Text>
                 <Button variant="plain" onClick={() => setIsAccountOpen(true)}>
                   {CHECKOUT_TEXT.haveAccount}
@@ -826,7 +795,7 @@ const CheckoutDetails = ({
                 <AccountDialog
                   open={isAccountOpen}
                   onClose={() => setIsAccountOpen(false)}
-                  initialMode="signIn"
+                  initialMode={isTest ? 'signUp' : 'signIn'}
                 />
               </div>
             )}

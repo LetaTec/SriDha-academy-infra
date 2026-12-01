@@ -17,21 +17,45 @@ permissions:
   contents: read
 
 jobs:
+  # Node 22 is the oldest supported version (`engines`), 24 is what .nvmrc
+  # pins. The document tests include byte-level golden hashes of the PDFs,
+  # which must come out identical on both.
   checks:
-    name: Lint, typecheck, unit tests and build
+    name: Lint, typecheck, unit tests and build (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+
+  # The ruleset on main requires a check with exactly this name. It passes
+  # only when every Node version in the matrix above passed. `always()` keeps
+  # it from being skipped when a matrix job fails: a skipped required check
+  # counts as passing.
+  checks-gate:
+    name: Lint, typecheck, unit tests and build
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every Node version passed
+        if: needs.checks.result != 'success'
+        run: |
+          echo "The Node matrix finished as '${{ needs.checks.result }}'"
+          exit 1
 
   # The suites that prove locking, concurrency and the restricted database
   # role need a real PostgreSQL server; the in-memory database used by

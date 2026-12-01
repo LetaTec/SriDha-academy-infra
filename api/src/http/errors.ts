@@ -13,6 +13,8 @@ export const ERROR_CODE = {
   currentPasswordIncorrect: 'CURRENT_PASSWORD_INCORRECT',
   emailAlreadyRegistered: 'EMAIL_ALREADY_REGISTERED',
   invalidResetToken: 'INVALID_RESET_TOKEN',
+  invalidSignUpCode: 'INVALID_SIGN_UP_CODE',
+  signUpUnavailable: 'SIGN_UP_UNAVAILABLE',
   passwordRecoveryUnavailable: 'PASSWORD_RECOVERY_UNAVAILABLE',
   invalidSignInLink: 'INVALID_SIGN_IN_LINK',
   signInLinkUnavailable: 'SIGN_IN_LINK_UNAVAILABLE',
@@ -35,6 +37,14 @@ export const ERROR_CODE = {
   taxQuoteMismatch: 'TAX_QUOTE_MISMATCH',
   taxApprovalInvalid: 'TAX_APPROVAL_INVALID',
   paymentNotFound: 'PAYMENT_NOT_FOUND',
+  paymentExceptionNotFound: 'PAYMENT_EXCEPTION_NOT_FOUND',
+  paymentUnderReview: 'PAYMENT_UNDER_REVIEW',
+  paymentExceptionNotOpen: 'PAYMENT_EXCEPTION_NOT_OPEN',
+  paymentExceptionResolutionInvalid: 'PAYMENT_EXCEPTION_RESOLUTION_INVALID',
+  // The seat changed while staff were resolving (nothing was changed)
+  paymentExceptionSeatChanged: 'PAYMENT_EXCEPTION_SEAT_CHANGED',
+  // Checkout cannot start; deliberately says nothing about why
+  checkoutUnavailable: 'CHECKOUT_UNAVAILABLE',
   paymentVerificationFailed: 'PAYMENT_VERIFICATION_FAILED',
   paymentNotRefundable: 'PAYMENT_NOT_REFUNDABLE',
   refundExceedsRemaining: 'REFUND_EXCEEDS_REMAINING',

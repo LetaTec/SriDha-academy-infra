@@ -4,15 +4,20 @@ import { z } from 'zod';
 import type { AppContext } from '../../app/context.js';
 import type {
   AuditLogResponse,
+  CreditNoteDiscrepanciesResponse,
   HistoricalPaymentsReportResponse,
   InvoiceResponse,
+  PaymentExceptionsResponse,
+  QuarantinedReconciliationsResponse,
   ReconcileRefundsRequestBody,
   ReconcileRefundsResponse,
   RefundDetailResponse,
   RefundExceptionsResponse,
   RefundResponse,
   RefundsListResponse,
+  ResolvePaymentExceptionResponse,
   ResolveRefundExceptionResponse,
+  RetryQuarantinedReconciliationResponse,
   TaxApprovalResponse,
   TaxApprovalsResponse,
 } from '../../contracts/finance.js';
@@ -26,6 +31,7 @@ import {
   requestRefund,
 } from '../payments/payments.refunds.js';
 import { reconcilePendingRefunds } from '../payments/payments.refunds.reconciliation.js';
+import { listCreditNoteDiscrepancies } from './invoices/creditNotes.service.js';
 import { findInvoiceByPaymentId } from './invoices/invoices.repository.js';
 import {
   listTaxApprovals,
@@ -45,6 +51,15 @@ import {
   listRefundExceptions,
   toHistoricalPaymentsCsv,
 } from './reports.service.js';
+import {
+  listPaymentExceptions,
+  listPaymentExceptionsQuery,
+  listQuarantined,
+  resolvePaymentException,
+  resolvePaymentExceptionSchema,
+  retryQuarantinedRefundSync,
+  retryQuarantinedSchema,
+} from './paymentExceptions.service.js';
 import {
   getRefundDetail,
   listRefundsDesk,
@@ -190,6 +205,34 @@ export const createFinanceRouter = (context: AppContext) => {
     },
   );
 
+  // Credit notes against invoices and refunds (read-only: reports what is
+  // missing or does not agree, never repairs it)
+  router.get(
+    '/reconciliation/credit-notes',
+    requirePermission(context, 'viewFinanceReports'),
+    async (req, res) => {
+      const page = validate(pageQuery, req.query, 'query');
+      const report = await listCreditNoteDiscrepancies(
+        context.db,
+        context.now(),
+        page,
+      );
+      await recordAudit(context.db, {
+        actor: req.staff ?? null,
+        action: AUDIT_ACTION.reportExported,
+        entityType: 'REPORT',
+        entityId: 'CREDIT_NOTE_RECONCILIATION',
+        details: {
+          unresolvedCount: report.unresolvedCount,
+          limit: page.limit,
+          offset: page.offset,
+        },
+        at: context.now(),
+      });
+      res.json(report satisfies CreditNoteDiscrepanciesResponse);
+    },
+  );
+
   // Refunds finance must resolve by hand (read-only)
   router.get(
     '/refund-exceptions',
@@ -261,6 +304,70 @@ export const createFinanceRouter = (context: AppContext) => {
         context.now(),
       );
       res.status(200).json(result satisfies ResolveRefundExceptionResponse);
+    },
+  );
+
+  // Captured payments that could not confirm their seat (paid twice for
+  // one seat, or paid after the batch filled), for staff to resolve
+  router.get(
+    '/payment-exceptions',
+    requirePermission(context, 'viewPayments'),
+    async (req, res) => {
+      const query = validate(listPaymentExceptionsQuery, req.query, 'query');
+      const exceptions = await listPaymentExceptions(context.db, query);
+      res.json({ exceptions } satisfies PaymentExceptionsResponse);
+    },
+  );
+
+  // Payments background reconciliation gave up on after repeated failures
+  // (refund sync, or the check for a failed payment Razorpay captured)
+  router.get(
+    '/reconciliation-quarantine',
+    requirePermission(context, 'viewPayments'),
+    async (req, res) => {
+      const page = validate(pageQuery, req.query, 'query');
+      const quarantined = await listQuarantined(context.db, page);
+      res.json({ quarantined } satisfies QuarantinedReconciliationsResponse);
+    },
+  );
+
+  // Read a quarantined payment's Razorpay refunds once, now (one attempt per
+  // call). A clean read lifts the quarantine
+  router.post(
+    '/reconciliation-quarantine/:paymentId/retry',
+    requirePermission(context, 'manageRefunds'),
+    async (req, res) => {
+      const input = validate(retryQuarantinedSchema, req.body);
+      const gateway =
+        context.paymentGateway ?? createPaymentGateway(context.config);
+      const result = await retryQuarantinedRefundSync(
+        context,
+        gateway,
+        req.staff!,
+        String(req.params.paymentId),
+        input,
+      );
+      res.json(result satisfies RetryQuarantinedReconciliationResponse);
+    },
+  );
+
+  router.post(
+    '/payment-exceptions/:id/resolve',
+    requirePermission(context, 'manageRefunds'),
+    async (req, res) => {
+      const input = validate(resolvePaymentExceptionSchema, req.body);
+      const exception = await resolvePaymentException(
+        context.db,
+        String(req.params.id),
+        req.staff!,
+        input,
+        context.now(),
+        {
+          webOrigin: context.config.webOrigin,
+          financeEmails: context.config.financeNotificationEmails,
+        },
+      );
+      res.json({ exception } satisfies ResolvePaymentExceptionResponse);
     },
   );
 

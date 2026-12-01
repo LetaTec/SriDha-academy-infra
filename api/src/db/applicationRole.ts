@@ -11,6 +11,8 @@ import type { DatabaseClient } from './client.js';
 // Records the application adds and never changes (database triggers also
 // refuse changes; this removes the privilege as well)
 export const APPEND_ONLY_TABLES = [
+  'credit_notes',
+  'document_files',
   'finance_audit_log',
   'invoices',
   'payment_tax_snapshots',
@@ -23,6 +25,10 @@ export const NO_DELETE_TABLES = [
   'payments',
   'payment_events',
   'payment_refunds',
+  'payment_exceptions',
+  'payment_refund_syncs',
+  'payment_reconciliation_attempts',
+  'finance_job_cursors',
 ] as const;
 
 const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;

@@ -4,18 +4,33 @@ import type { AppContext } from '../../app/context.js';
 import type { PaymentStatus } from '../../contracts/payments.js';
 import { transaction, type DatabaseClient, type Row } from '../../db/client.js';
 import { logger } from '../../logging/logger.js';
+import {
+  BATCH_AVAILABILITY,
+  countActiveEnrolmentsForBatch,
+  resolveBatchAvailability,
+} from '../catalogue/catalogue.repository.js';
 import { setEnrolmentStatus } from '../enrolments/enrolments.repository.js';
 import { ENROLMENT_STATUS } from '../enrolments/enrolments.service.js';
 import { setTestAttemptStatus } from '../test-attempts/testAttempts.repository.js';
 import { AUDIT_ACTION, recordAudit } from '../finance/audit.service.js';
 import { enqueuePaymentConfirmationEmails } from '../outbox/outbox.service.js';
 import {
+  findPaymentByIdForUpdate,
   findPaymentByOrderIdForUpdate,
   findPaymentByProviderPaymentIdForUpdate,
   findRefundByIdForUpdate,
   findRefundsForProvider,
-  findSeatStatus,
+  hasCapturedThenRefundedException,
+  hasSeatBlockingException,
   insertPaymentEvent,
+  countUnmatchedRefundEvents,
+  findSeatOfPayment,
+  findTestAttemptOfPayment,
+  insertPaymentException,
+  sumPaymentRefunds,
+  lockSeatForCapture,
+  PAYMENT_EXCEPTION_KIND,
+  type PaymentExceptionKind,
   insertRefund,
   setPaymentAuthorized,
   setPaymentEventOutcome,
@@ -60,6 +75,9 @@ export const EVENT_OUTCOME = {
   unknownPayment: 'UNKNOWN_PAYMENT',
   recorded: 'RECORDED',
   capturedForConfirmedSeat: 'CAPTURED_FOR_CONFIRMED_SEAT',
+  capturedForFullBatch: 'CAPTURED_FOR_FULL_BATCH',
+  capturedForUnavailableBatch: 'CAPTURED_FOR_UNAVAILABLE_BATCH',
+  capturedThenRefunded: 'CAPTURED_THEN_REFUNDED',
 } as const;
 
 type EventOutcome = (typeof EVENT_OUTCOME)[keyof typeof EVENT_OUTCOME];
@@ -77,6 +95,10 @@ export type PaymentEvent = {
   currency: string | null;
   failureCode?: string | null;
   failureReason?: string | null;
+  // How much Razorpay reports refunded on the payment, when the event
+  // carries it (its own payment record); a capture with money already
+  // refunded never confirms a seat
+  providerAmountRefundedPaise?: number | null;
   // Present for refund.* events
   // Exactly as the provider sent it, unchecked: see refundEvidence.ts
   refund?: RawRefundEvidence;
@@ -91,6 +113,11 @@ export type PaymentEvent = {
     phase: string | null;
     reasonCode: string | null;
   };
+  // Set when the provider's report of a payment change carried money fields
+  // that cannot be trusted (missing, negative, fractional, beyond a safe
+  // integer). The event is stored and answered, never applied: judged, not
+  // guessed (see payments.webhook.ts)
+  rejectedReason?: string;
   // Already reduced to the fields this system keeps (sanitizePayload)
   payload: unknown;
 };
@@ -152,6 +179,104 @@ const recordRefundException = async (
     },
     at: new Date(timestamp),
   });
+};
+
+// Owner decision (PR #52 merge): a paid topic test is a single-use product
+// with no batch and nothing attended, so a refund that Razorpay has
+// PROCESSED ends the student's access at once and without staff: the
+// attempt becomes CANCELLED, in the same transaction that recorded the
+// refund. PENDING and FAILED refunds never revoke (they may still fail, or
+// never moved money). Any processed amount above zero revokes; the owner
+// can tighten this to full refunds only.
+const revokeTestAccessAfterRefund = async (
+  tx: DatabaseClient,
+  paymentId: string,
+  timestamp: string,
+) => {
+  const attempt = await findTestAttemptOfPayment(tx, paymentId);
+  if (
+    !attempt ||
+    attempt.payment_status !== PAYMENT_STATUS.paid ||
+    attempt.status !== ENROLMENT_STATUS.confirmed
+  ) {
+    return false;
+  }
+  const refunds = await sumPaymentRefunds(tx, paymentId);
+  if (refunds.processed <= 0) return false;
+  await setTestAttemptStatus(
+    tx,
+    String(attempt.id),
+    ENROLMENT_STATUS.cancelled,
+    timestamp,
+  );
+  await recordAudit(tx, {
+    actor: null,
+    action: AUDIT_ACTION.testAccessRevoked,
+    entityType: 'test_attempt',
+    entityId: String(attempt.id),
+    details: {
+      paymentId,
+      processedRefundsPaise: refunds.processed,
+      amountPaise: Number(attempt.amount_paise),
+    },
+    at: new Date(timestamp),
+  });
+  logger.info('payments.test_access_revoked_after_refund', { paymentId });
+  return true;
+};
+
+// Owner decision: a confirmed seat whose payment has been refunded is never
+// revoked automatically (the student may have attended). It becomes a payment
+// exception for staff to decide, once per payment and kind:
+// - processed refunds covering the whole payment:
+//   REFUNDED_AFTER_SEAT_CONFIRMED (staff may revoke the seat or leave it);
+// - processed refunds above zero but below the amount:
+//   PARTIAL_REFUND_AFTER_SEAT_CONFIRMED (staff acknowledge; the seat stays).
+// Only processed refunds count: a pending one may still fail, and a failed one
+// never moved money. A payment that arrived with refunds (a
+// CAPTURED_THEN_REFUNDED exception) was already judged by staff when it was
+// resolved, so a partial refund on it is not flagged again.
+export const flagRefundAfterConfirmedSeat = async (
+  tx: DatabaseClient,
+  paymentId: string,
+  timestamp: string,
+) => {
+  await findPaymentByIdForUpdate(tx, paymentId);
+  if (await revokeTestAccessAfterRefund(tx, paymentId, timestamp)) return true;
+  const seat = await findSeatOfPayment(tx, paymentId);
+  if (
+    !seat ||
+    seat.payment_status !== PAYMENT_STATUS.paid ||
+    seat.status !== ENROLMENT_STATUS.confirmed ||
+    (await hasSeatBlockingException(tx, paymentId))
+  ) {
+    return false;
+  }
+  const refunds = await sumPaymentRefunds(tx, paymentId);
+  const amountPaise = Number(seat.amount_paise);
+  if (refunds.processed <= 0) return false;
+  const full = refunds.processed >= amountPaise;
+  if (!full && (await hasCapturedThenRefundedException(tx, paymentId))) {
+    return false;
+  }
+  const recorded = await insertPaymentException(tx, {
+    paymentId,
+    providerPaymentId: seat.provider_payment_id,
+    kind: full
+      ? PAYMENT_EXCEPTION_KIND.refundedAfterSeatConfirmed
+      : PAYMENT_EXCEPTION_KIND.partialRefundAfterSeatConfirmed,
+    details: { amountPaise, processedRefundsPaise: refunds.processed },
+    createdAt: timestamp,
+  });
+  if (recorded) {
+    logger.error(
+      full
+        ? 'payments.refund_after_seat_confirmed'
+        : 'payments.partial_refund_after_seat_confirmed',
+      { paymentId },
+    );
+  }
+  return recorded;
 };
 
 // A refund Razorpay reports: one finance staff requested (matched by its id
@@ -332,6 +457,9 @@ const applyRefundEvent = async (
       },
       timestamp,
     );
+    if (status === 'PROCESSED') {
+      await flagRefundAfterConfirmedSeat(tx, paymentId, timestamp);
+    }
     return {
       outcome: stale ? EVENT_OUTCOME.ignoredStale : EVENT_OUTCOME.applied,
       paymentId,
@@ -388,6 +516,9 @@ const applyRefundEvent = async (
     },
     at: new Date(timestamp),
   });
+  if (status === 'PROCESSED') {
+    await flagRefundAfterConfirmedSeat(tx, paymentId, timestamp);
+  }
   return { outcome: EVENT_OUTCOME.applied, paymentId };
 };
 
@@ -476,22 +607,13 @@ const ALLOWED_FROM: Record<Transition, readonly string[]> = {
   fail: [PAYMENT_STATUS.created, PAYMENT_STATUS.authorized],
 };
 
-// Marks a payment captured and confirms the seat it was for, inside the
-// caller's transaction
-export const markPaymentPaid = async (
+// Confirms the seat a captured payment was for, inside the caller's
+// transaction (the seat is already locked by lockSeatForCapture)
+const confirmSeat = async (
   tx: DatabaseClient,
   payment: Row,
-  providerPaymentId: string,
   timestamp: string,
 ) => {
-  await setPaymentPaid(
-    tx,
-    String(payment.id),
-    PAYMENT_STATUS.paid,
-    providerPaymentId,
-    timestamp,
-  );
-
   if (payment.enrolment_id !== null) {
     await setEnrolmentStatus(
       tx,
@@ -540,6 +662,40 @@ const applyTransition = async (
   const paymentId = String(payment.id);
 
   if (!ALLOWED_FROM[transition].includes(String(payment.status))) {
+    // A second, different Razorpay payment captured for an order that is
+    // already paid: the buyer was charged twice for one order. There is no
+    // payment row of ours for it (it would be invented), so the event is
+    // kept, an error is logged and the finance audit log shows it.
+    if (
+      transition === TRANSITION.capture &&
+      payment.status === PAYMENT_STATUS.paid &&
+      event.providerPaymentId &&
+      payment.provider_payment_id !== null &&
+      String(payment.provider_payment_id) !== event.providerPaymentId
+    ) {
+      logger.error('payments.duplicate_capture_same_order', {
+        paymentId,
+        providerOrderId: event.providerOrderId,
+        providerPaymentId: String(payment.provider_payment_id),
+        duplicateProviderPaymentId: event.providerPaymentId,
+        amountPaise: event.amountPaise,
+      });
+      await recordAudit(tx, {
+        actor: null,
+        action: AUDIT_ACTION.duplicateCaptureOnOrder,
+        entityType: 'payment',
+        entityId: paymentId,
+        details: {
+          providerOrderId: event.providerOrderId,
+          providerPaymentId: String(payment.provider_payment_id),
+          duplicateProviderPaymentId: event.providerPaymentId,
+          amountPaise: event.amountPaise,
+          eventId: event.eventId,
+          source: event.source,
+        },
+        at: new Date(timestamp),
+      });
+    }
     return EVENT_OUTCOME.ignoredStale;
   }
 
@@ -568,12 +724,19 @@ const applyTransition = async (
   }
 
   // Capture. The money has been taken, so the payment is always recorded
-  // as paid; if another payment already confirmed this seat (a retried
-  // checkout captured twice), it is flagged for a refund instead of being
-  // treated as a new sale.
-  const seatStatus = await findSeatStatus(tx, {
-    enrolmentId:
-      payment.enrolment_id === null ? null : String(payment.enrolment_id),
+  // as paid. The seat is locked first (batch, then seat), so simultaneous
+  // captures and checkouts for it run one after the other. Two cases do
+  // not confirm a seat; each becomes a payment exception for finance
+  // staff (never an automatic refund):
+  // - the seat was already paid for by another payment (a retried checkout
+  //   captured twice);
+  // - the hold had lapsed and the batch is now full, so confirming would
+  //   put more students in it than it has room for. The seat stays
+  //   unconfirmed and the student is not told it is confirmed.
+  const enrolmentId =
+    payment.enrolment_id === null ? null : String(payment.enrolment_id);
+  const seat = await lockSeatForCapture(tx, {
+    enrolmentId,
     preRegistrationId:
       payment.pre_registration_id === null
         ? null
@@ -583,26 +746,137 @@ const applyTransition = async (
         ? null
         : String(payment.test_attempt_id),
   });
-  const seatAlreadyConfirmed = seatStatus === ENROLMENT_STATUS.confirmed;
+  const providerPaymentId = String(
+    event.providerPaymentId ?? payment.provider_payment_id ?? '',
+  );
 
   if (payment.status === PAYMENT_STATUS.expired) {
     logger.warn('payments.captured_after_expiry', { paymentId });
   }
 
-  await markPaymentPaid(
+  await setPaymentPaid(
     tx,
-    payment,
-    String(event.providerPaymentId ?? payment.provider_payment_id ?? ''),
+    paymentId,
+    PAYMENT_STATUS.paid,
+    providerPaymentId,
     timestamp,
   );
 
-  if (seatAlreadyConfirmed) {
+  const recordException = (
+    kind: PaymentExceptionKind,
+    details: Record<string, unknown>,
+  ) =>
+    insertPaymentException(tx, {
+      paymentId,
+      providerPaymentId: providerPaymentId || null,
+      kind,
+      details,
+      createdAt: timestamp,
+    });
+
+  if (seat.status === ENROLMENT_STATUS.confirmed) {
+    await recordException(PAYMENT_EXCEPTION_KIND.capturedForConfirmedSeat, {
+      enrolmentId,
+      preRegistrationId: payment.pre_registration_id ?? null,
+      testAttemptId: payment.test_attempt_id ?? null,
+      amountPaise: Number(payment.amount_paise),
+    });
     logger.error('payments.capture_for_confirmed_seat', {
       paymentId,
       providerPaymentId: event.providerPaymentId,
     });
     return EVENT_OUTCOME.capturedForConfirmedSeat;
   }
+
+  // Money already refunded when this capture is processed (Razorpay says
+  // so on its payment record, a refund is on record here, or a refund
+  // webhook arrived before the payment was known by its Razorpay id): the
+  // payment is recorded, the seat is not confirmed, staff decide. Owner
+  // decision: a partial refund is treated the same way.
+  const providerRefundedPaise = event.providerAmountRefundedPaise ?? 0;
+  const refundsOnRecord = await sumPaymentRefunds(tx, paymentId);
+  const unmatchedRefundEvents = providerPaymentId
+    ? await countUnmatchedRefundEvents(tx, providerPaymentId)
+    : 0;
+  if (
+    providerRefundedPaise > 0 ||
+    refundsOnRecord.active > 0 ||
+    unmatchedRefundEvents > 0
+  ) {
+    const amountPaise = Number(payment.amount_paise);
+    const refundedPaise = Math.max(
+      providerRefundedPaise,
+      refundsOnRecord.active,
+    );
+    await recordException(PAYMENT_EXCEPTION_KIND.capturedThenRefunded, {
+      enrolmentId,
+      preRegistrationId: payment.pre_registration_id ?? null,
+      testAttemptId: payment.test_attempt_id ?? null,
+      amountPaise,
+      providerRefundedPaise: event.providerAmountRefundedPaise ?? null,
+      refundsOnRecordPaise: refundsOnRecord.active,
+      unmatchedRefundEvents,
+      // null when only an unmatched refund event is known
+      fullyRefunded: refundedPaise > 0 ? refundedPaise >= amountPaise : null,
+    });
+    logger.error('payments.capture_after_refund', {
+      paymentId,
+      providerPaymentId: event.providerPaymentId,
+    });
+    return EVENT_OUTCOME.capturedThenRefunded;
+  }
+
+  if (enrolmentId !== null) {
+    // The same rule checkout applies, now: the batch must still be OPEN
+    // (not INACTIVE or UPCOMING), not past its start date, and have room
+    // for this seat among everyone else's confirmed seats and live holds
+    // (this seat's own hold is left out, so a capture inside it fits)
+    const taken = seat.batch
+      ? await countActiveEnrolmentsForBatch(
+          tx,
+          String(seat.batch.id),
+          new Date(timestamp),
+          enrolmentId,
+        )
+      : 0;
+    const availability = seat.batch
+      ? resolveBatchAvailability(seat.batch, taken, new Date(timestamp))
+      : BATCH_AVAILABILITY.inactive;
+    if (availability !== BATCH_AVAILABILITY.open) {
+      const isFull = availability === BATCH_AVAILABILITY.full;
+      await recordException(
+        isFull
+          ? PAYMENT_EXCEPTION_KIND.capturedForFullBatch
+          : PAYMENT_EXCEPTION_KIND.capturedForUnavailableBatch,
+        {
+          enrolmentId,
+          batchId: seat.batch ? String(seat.batch.id) : null,
+          availability,
+          batchStatus: seat.batch ? String(seat.batch.status) : null,
+          batchStartDate: seat.batch?.start_date
+            ? String(seat.batch.start_date)
+            : null,
+          capacity:
+            seat.batch?.capacity === null || seat.batch?.capacity === undefined
+              ? null
+              : Number(seat.batch.capacity),
+          seatsTaken: taken,
+          amountPaise: Number(payment.amount_paise),
+        },
+      );
+      logger.error(
+        isFull
+          ? 'payments.capture_for_full_batch'
+          : 'payments.capture_for_unavailable_batch',
+        { paymentId, providerPaymentId: event.providerPaymentId, availability },
+      );
+      return isFull
+        ? EVENT_OUTCOME.capturedForFullBatch
+        : EVENT_OUTCOME.capturedForUnavailableBatch;
+    }
+  }
+
+  await confirmSeat(tx, payment, timestamp);
 
   // No tax invoice is issued here. Recording the capture and confirming the
   // seat must never depend on invoicing: a failed SQL statement aborts the
@@ -653,6 +927,30 @@ export const applyPaymentEvent = (
         stored: false,
         outcome: null,
         paymentId: null,
+        confirmedPaymentId: null,
+      };
+    }
+
+    if (event.rejectedReason) {
+      const unusable = event.providerOrderId
+        ? await findPaymentByOrderIdForUpdate(tx, event.providerOrderId)
+        : null;
+      logger.error('payments.event_malformed', {
+        eventType: event.eventType,
+        eventId: event.eventId,
+        reason: event.rejectedReason,
+        paymentId: unusable ? String(unusable.id) : null,
+      });
+      await setPaymentEventOutcome(
+        tx,
+        eventRowId,
+        EVENT_OUTCOME.rejectedMismatch,
+        unusable ? String(unusable.id) : null,
+      );
+      return {
+        stored: true,
+        outcome: EVENT_OUTCOME.rejectedMismatch,
+        paymentId: unusable ? String(unusable.id) : null,
         confirmedPaymentId: null,
       };
     }

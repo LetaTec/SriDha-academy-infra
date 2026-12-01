@@ -216,6 +216,72 @@ export type ResolveRefundExceptionRequestBody = {
   providerRefundId?: string;
 };
 
+// A captured payment that could not simply confirm its seat
+export type PaymentExceptionKind =
+  | 'CAPTURED_FOR_CONFIRMED_SEAT'
+  | 'CAPTURED_FOR_FULL_BATCH'
+  | 'CAPTURED_FOR_UNAVAILABLE_BATCH'
+  | 'CAPTURED_THEN_REFUNDED'
+  | 'REFUNDED_AFTER_SEAT_CONFIRMED'
+  | 'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED';
+
+export type PaymentExceptionResolution =
+  'REFUNDED' | 'SEAT_CONFIRMED' | 'NO_ACTION' | 'SEAT_REVOKED';
+
+export type PaymentException = {
+  id: string;
+  paymentId: string;
+  providerPaymentId: string | null;
+  kind: PaymentExceptionKind;
+  status: 'OPEN' | 'RESOLVED';
+  details: Record<string, unknown>;
+  createdAt: string;
+  amountPaise: number;
+  buyerEmail: string | null;
+  itemDescription: string | null;
+  resolution: PaymentExceptionResolution | null;
+  resolutionNote: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+};
+
+export type PaymentExceptionsResponse = { exceptions: PaymentException[] };
+
+// A payment that background reconciliation gave up on after repeated
+// failures (it no longer blocks the sweeps, and needs a person)
+export type QuarantinedReconciliation = {
+  paymentId: string;
+  providerPaymentId: string | null;
+  task: 'REFUND_SYNC' | 'FAILED_CAPTURE_CHECK';
+  attempts: number;
+  lastError: string | null;
+  lastAttemptAt: string;
+  quarantinedAt: string | null;
+  amountPaise: number;
+  buyerEmail: string | null;
+};
+
+export type QuarantinedReconciliationsResponse = {
+  quarantined: QuarantinedReconciliation[];
+};
+
+// Staff ask for a quarantined payment's Razorpay refunds to be read once now
+export type RetryQuarantinedReconciliationRequest = { note?: string };
+
+export type RetryQuarantinedReconciliationResponse = {
+  paymentId: string;
+  // 'synced' lifted the quarantine; 'quarantined' means it is still stuck
+  outcome: 'synced' | 'rejected' | 'failed' | 'quarantined';
+  quarantined: boolean;
+};
+
+export type ResolvePaymentExceptionRequest = {
+  resolution: PaymentExceptionResolution;
+  note: string;
+};
+
+export type ResolvePaymentExceptionResponse = { exception: PaymentException };
+
 export type ResolveRefundExceptionResponse = {
   resolved: boolean;
   refund: Refund;
@@ -415,4 +481,82 @@ export type Invoice = {
 export type InvoiceResponse = {
   invoice: Invoice;
   snapshot: TaxSnapshot;
+};
+
+// Credit notes: one per processed refund of an invoiced payment
+export type CreditNote = {
+  id: string;
+  creditNoteNumber: string;
+  invoiceId: string;
+  paymentId: string;
+  refundId: string;
+  fiscalYear: string;
+  sequenceNumber: number;
+  issuedAt: string;
+  status: 'ISSUED';
+  taxableAmountPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  totalGstPaise: number;
+  // The refund, which is what the credit note credits
+  totalAmountPaise: number;
+  cgstRateBasisPoints: number;
+  sgstRateBasisPoints: number;
+  igstRateBasisPoints: number;
+  calculationVersion: string;
+  roundingPolicy: string;
+  reason: string;
+  createdAt: string;
+};
+
+export type CreditNoteAmountsTotals = {
+  taxableAmountPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  totalGstPaise: number;
+  totalAmountPaise: number;
+};
+
+// A processed refund of an invoiced payment that has no credit note
+export type MissingCreditNoteItem = {
+  refundId: string;
+  paymentId: string;
+  invoiceNumber: string;
+  amountPaise: number;
+  processedAt: string | null;
+  ageHours: number;
+  failedAttempts: number;
+  lastError: string | null;
+};
+
+// An invoice whose credit notes do not agree with the refunds processed
+export type CreditNoteMismatchItem = {
+  invoiceId: string;
+  invoiceNumber: string;
+  paymentId: string;
+  // What was refunded and what is credited, per component
+  refunded: { totalAmountPaise: number };
+  credited: CreditNoteAmountsTotals;
+  invoice: CreditNoteAmountsTotals;
+  problems: string[];
+};
+
+export type FullyCreditedInvoiceItem = {
+  invoiceId: string;
+  invoiceNumber: string;
+  paymentId: string;
+  creditNoteCount: number;
+};
+
+export type CreditNoteDiscrepanciesResponse = {
+  generatedAt: string;
+  // Refunds waiting for a credit note, mismatches, and so on; read-only,
+  // nothing here is ever repaired automatically
+  unresolvedCount: number;
+  missingCreditNotes: MissingCreditNoteItem[];
+  mismatches: CreditNoteMismatchItem[];
+  fullyCreditedInvoices: FullyCreditedInvoiceItem[];
+  page: { limit: number; offset: number };
 };

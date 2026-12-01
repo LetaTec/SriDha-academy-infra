@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { readEmailedCode } from './mailbox';
+
 const SCREENSHOT_DIR = 'test-results/screenshots';
 // A batch from the team's roster (Rectification of errors, Batch 1)
 const ROSTER_TOPIC = 'topic_accountancy_rectification_of_errors_class_11';
@@ -200,7 +202,7 @@ test.describe('interactive book', () => {
 });
 
 test.describe('student journey', () => {
-  test('reserve a seat and create an account in the same step', async ({
+  test('reserve a seat as a guest, with no account needed', async ({
     page,
   }, testInfo) => {
     await page.goto('/topics?q=rectification');
@@ -235,8 +237,8 @@ test.describe('student journey', () => {
     // No street address for an individual; the PIN code must be 6 digits
     await expect(page.getByLabel('Billing address')).toHaveCount(0);
     await page.getByLabel('PIN code').fill('302006');
-    // A visitor chooses a password: paying also creates their account
-    await page.getByLabel('Create a password').fill('correct-horse-1');
+    // A seat is paid for as a guest: no password, no account at checkout
+    await expect(page.getByLabel('Create a password')).toHaveCount(0);
     await page.getByRole('checkbox', { name: /I agree to the/ }).check();
     await page.screenshot({
       path: `${SCREENSHOT_DIR}/${testInfo.project.name}-checkout.png`,
@@ -268,7 +270,6 @@ test.describe('student journey', () => {
     await page.getByLabel('State', { exact: true }).selectOption('Rajasthan');
     await page.getByLabel('City', { exact: true }).fill('Jaipur');
     await page.getByLabel('PIN code').fill('12345');
-    await page.getByLabel('Create a password').fill('correct-horse-1');
     await page.getByRole('checkbox', { name: /I agree to the/ }).check();
     await page.getByRole('button', { name: 'Pay ₹129' }).click();
 
@@ -326,6 +327,14 @@ test.describe('student account', () => {
     await signUp.getByLabel('PIN code').fill('560001');
     await signUp.getByLabel('Create a password').fill(password);
     await signUp.getByRole('button', { name: 'Create account' }).click();
+
+    // Nothing is created until the emailed code proves the address
+    await expect(signUp.getByText(`sent to ${email}`)).toBeVisible();
+    await expect(lock).toBeVisible();
+    await signUp
+      .getByLabel('6-digit code')
+      .fill(await readEmailedCode(email, 'sign_up_code'));
+    await signUp.getByRole('button', { name: 'Confirm and sign in' }).click();
 
     // Signed in: the lock lifts and the paper can be answered
     await expect(signUp).toBeHidden();

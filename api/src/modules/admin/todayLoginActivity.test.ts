@@ -5,7 +5,6 @@ import {
   startTestServer,
   TEST_SUPER_ADMIN_EMAIL,
   type TestClient,
-  validRegistration,
 } from '../../test/testServer.js';
 
 describe('today login activity', () => {
@@ -22,13 +21,13 @@ describe('today login activity', () => {
       financeAdminEmails: ['finance@example.com'],
     });
 
-    student = server.createClient();
-    const registered = await student.request(
-      'POST',
-      '/api/auth/register',
-      validRegistration({ email: 'student@example.com' }),
-    );
-    studentId = String(registered.body.user.id);
+    const signedUp = await server.signUpStudent({
+      fullName: 'Asha Verma',
+      email: 'student@example.com',
+      password: 'correct-horse-1',
+    });
+    student = signedUp.client;
+    studentId = String(signedUp.response.body.user.id);
 
     owner = await server.signInStaff(TEST_SUPER_ADMIN_EMAIL);
     finance = await server.signInStaff('finance@example.com');

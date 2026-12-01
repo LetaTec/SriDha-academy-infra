@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import type { AppContext } from '../../app/context.js';
 import {
   startTestServer,
   TEST_SUPER_ADMIN_EMAIL,
-  SIGN_UP_CONTACT,
 } from '../../test/testServer.js';
+
+import { confirmPasswordReset } from './auth.service.js';
 
 const PASSWORD = 'correct-horse-1';
 
@@ -13,12 +15,7 @@ describe('forgot password codes', () => {
   let server: Awaited<ReturnType<typeof startTestServer>>;
 
   const signUp = (email: string) =>
-    server.createClient().request('POST', '/api/auth/sign-up', {
-      fullName: 'Kiran Rao',
-      email,
-      password: PASSWORD,
-      ...SIGN_UP_CONTACT,
-    });
+    server.signUpStudent({ fullName: 'Kiran Rao', email, password: PASSWORD });
 
   const askForCode = async (email: string) => {
     const before = server.sentEmails.length;
@@ -99,6 +96,54 @@ describe('forgot password codes', () => {
     assert.equal(admin?.password_hash, null);
   });
 
+  it('refuses the reset when the account became staff after the code was checked', async () => {
+    await signUp('promoted@example.com');
+    const code = (await askForCode('promoted@example.com'))!;
+    // The role changes after the first read, before the transaction starts
+    const racing = Object.create(server.db) as typeof server.db;
+    racing.transaction = async work => {
+      await server.db.query(
+        `UPDATE users SET role = 'FINANCE_ADMIN' WHERE email = 'promoted@example.com'`,
+      );
+      return server.db.transaction(work);
+    };
+    const context = {
+      db: racing,
+      config: server.config,
+      mailer: null,
+      now: () => server.clock.now(),
+    } as unknown as AppContext;
+
+    await assert.rejects(
+      confirmPasswordReset(context, {
+        email: 'promoted@example.com',
+        code,
+        password: 'staff-password-9',
+      }),
+      { code: 'INVALID_RESET_TOKEN' },
+    );
+    const account = await server.db.get<{
+      password_hash: string | null;
+      role: string;
+    }>(
+      `SELECT password_hash, role FROM users WHERE email = 'promoted@example.com'`,
+    );
+    assert.equal(account?.role, 'FINANCE_ADMIN');
+    assert.ok(account?.password_hash, 'the old hash stays');
+    assert.equal(
+      (
+        await server.db.get<{ used_at: string | null }>(
+          `SELECT t.used_at FROM password_reset_tokens t
+           JOIN users u ON u.id = t.user_id
+           WHERE u.email = 'promoted@example.com'
+           ORDER BY t.created_at DESC LIMIT 1`,
+        )
+      )?.used_at,
+      null,
+      'the code was not spent',
+    );
+  });
+
   it('lets a checkout buyer set a password through the emailed code', async () => {
     await server.db.query(
       `INSERT INTO users (id, email, password_hash, role, created_at, updated_at)
@@ -129,5 +174,54 @@ describe('forgot password codes', () => {
         .sort(),
       ['code', 'email', 'password'],
     );
+  });
+});
+
+describe('forgot password code race', () => {
+  it('lets exactly one of two simultaneous confirmations succeed', async () => {
+    const server = await startTestServer();
+    try {
+      const email = 'race@example.com';
+      await server.signUpStudent({
+        fullName: 'Race Runner',
+        email,
+        password: PASSWORD,
+      });
+      await server
+        .createClient()
+        .request('POST', '/api/auth/password-reset', { email });
+      const code = server.sentEmails.at(-1)!.code;
+      const confirm = (password: string) =>
+        server
+          .createClient()
+          .request('POST', '/api/auth/password-reset/confirm', {
+            email,
+            code,
+            password,
+          });
+
+      const [a, b] = await Promise.all([
+        confirm('first-password-1'),
+        confirm('second-password-2'),
+      ]);
+      const statuses = [a.status, b.status].sort();
+      assert.deepEqual(statuses, [200, 400]);
+      const loser = a.status === 400 ? a : b;
+      assert.equal(loser.body.code, 'INVALID_RESET_TOKEN');
+
+      // Only the winner's password works
+      const winnerPassword =
+        a.status === 200 ? 'first-password-1' : 'second-password-2';
+      const loserPassword =
+        a.status === 200 ? 'second-password-2' : 'first-password-1';
+      const login = (password: string) =>
+        server
+          .createClient()
+          .request('POST', '/api/auth/login', { email, password });
+      assert.equal((await login(winnerPassword)).status, 200);
+      assert.equal((await login(loserPassword)).status, 401);
+    } finally {
+      await server.close();
+    }
   });
 });

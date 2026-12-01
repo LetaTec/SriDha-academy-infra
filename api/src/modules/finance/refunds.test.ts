@@ -6,7 +6,7 @@ import { createScriptedRazorpay } from '../../test/fakeRazorpay.js';
 import {
   startTestServer,
   TEST_SUPER_ADMIN_EMAIL,
-  validRegistration,
+  testStudent,
   type TestClient,
 } from '../../test/testServer.js';
 import { expireStalePayments } from '../payments/payments.expiry.js';
@@ -348,10 +348,9 @@ describe('refunds and disputes', () => {
       403,
     );
     const student = server.createClient();
-    await student.request(
-      'POST',
-      '/api/auth/register',
-      validRegistration({ email: 'refund.student@example.com' }),
+    await server.signUpStudent(
+      testStudent({ email: 'refund.student@example.com' }),
+      student,
     );
     assert.equal(
       (await refund(student, paid.paymentId, { reason: 'No access' })).status,
@@ -574,5 +573,42 @@ describe('payment expiry', () => {
       razorpay.gateway,
     );
     assert.deepEqual(again, { expired: 0, captured: 0, skipped: 1 });
+  });
+
+  it('never treats an authorisation Razorpay refunded automatically as a sale', async () => {
+    // Found in review: "refunded" was counted as captured whatever Razorpay
+    // said, so an uncaptured, auto-refunded payment got a confirmed seat
+    const autoRefunded = await checkout();
+    const capturedThenRefunded = await checkout();
+    razorpay.orderPayments.set(autoRefunded.orderId, [
+      {
+        id: 'pay_auto_refunded',
+        orderId: autoRefunded.orderId,
+        status: 'refunded',
+        amountPaise: autoRefunded.amountPaise,
+        currency: 'INR',
+        captured: false,
+      },
+    ]);
+    razorpay.orderPayments.set(capturedThenRefunded.orderId, [
+      {
+        id: 'pay_captured_refunded',
+        orderId: capturedThenRefunded.orderId,
+        status: 'refunded',
+        amountPaise: capturedThenRefunded.amountPaise,
+        currency: 'INR',
+        captured: true,
+      },
+    ]);
+    const started = server.clock.now();
+    await expireStalePayments(
+      {
+        db: server.db,
+        now: () => new Date(started.getTime() + 5 * 24 * HOUR_MS),
+      },
+      razorpay.gateway,
+    );
+    assert.equal(await status(autoRefunded.paymentId), 'EXPIRED');
+    assert.equal(await status(capturedThenRefunded.paymentId), 'PAID');
   });
 });

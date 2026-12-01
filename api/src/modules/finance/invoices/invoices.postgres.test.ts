@@ -22,7 +22,7 @@ import {
   TEST_PAID_AT,
   TEST_TOPIC_ID,
 } from '../../../test/invoicing.js';
-import { postgresSuite } from '../../../test/postgres.js';
+import { dropTestDatabase, postgresSuite } from '../../../test/postgres.js';
 import { createTaxQuote, redeemTaxQuote } from '../quotes/quotes.service.js';
 import { findInvoiceByPaymentId } from './invoices.repository.js';
 import { issueInvoice, reconcileMissingInvoices } from './invoices.service.js';
@@ -89,7 +89,7 @@ describe(
 
     after(async () => {
       await db?.close();
-      await admin(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`);
+      await dropTestDatabase(databaseName);
     });
 
     it('issues contiguous numbers, one invoice per payment, under concurrent job runs', async () => {

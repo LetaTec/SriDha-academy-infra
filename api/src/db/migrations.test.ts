@@ -4,6 +4,11 @@ import { describe, it } from 'node:test';
 
 import { seedCatalogue } from './catalogueSeed.js';
 import { openDatabase, runMigrations } from './client.js';
+import {
+  insertAllDocumentFixtures,
+  type InsertedFixtures,
+} from '../test/documentFixtures.js';
+import { insertDocumentFile } from '../test/documentDb.js';
 import { MIGRATIONS } from './migrations.js';
 import { SESSION_ONE_ROSTER } from './sessionOneRoster.js';
 import { TOPIC_LIBRARY } from './topicLibrary.js';
@@ -745,6 +750,368 @@ describe('migration 023: provider refund ids are never blank or padded', () => {
   });
 });
 
+describe('migrations 033 and 034: payment exceptions and refund reconciliation state', () => {
+  it('033 and 034 preserve existing rows when upgrading from 032 and install reconciliation tables/constraints', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '033_payment_exceptions_refunds');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, role, created_at, updated_at)
+         VALUES ('u-mig-33', 'mig33@example.com', 'STUDENT', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO pre_registrations (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('pre-mig-33', 'u-mig-33', 'topic_accounts_gst_class_11', 'CONFIRMED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payments (
+           id, user_id, pre_registration_id, amount_paise, currency, provider, provider_order_id,
+           provider_payment_id, status, billing_name, billing_email,
+           billing_mobile, paid_at, created_at, updated_at
+         )
+         VALUES (
+           'p-mig-33', 'u-mig-33', 'pre-mig-33', 1000, 'INR', 'RAZORPAY', 'ord-mig-33',
+           'pay-mig-33', 'PAID', 'Mig User', 'mig33@example.com',
+           '+91 98765 43210', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+         VALUES ('ex-mig-33', 'p-mig-33', 'pay-mig-33', 'CAPTURED_FOR_FULL_BATCH', 'OPEN', '{}'::jsonb, '2026-10-01T00:00:00Z')`,
+      );
+
+      await runMigrations(db);
+
+      const keptPayment = await db.get<{ status: string }>(
+        `SELECT status FROM payments WHERE id = 'p-mig-33'`,
+      );
+      assert.equal(keptPayment?.status, 'PAID');
+      const keptException = await db.get<{ kind: string }>(
+        `SELECT kind FROM payment_exceptions WHERE id = 'ex-mig-33'`,
+      );
+      assert.equal(keptException?.kind, 'CAPTURED_FOR_FULL_BATCH');
+
+      // 033 adds CAPTURED_THEN_REFUNDED & REFUNDED_AFTER_SEAT_CONFIRMED kinds and NO_ACTION / SEAT_REVOKED resolutions
+      await db.query(
+        `INSERT INTO payment_exceptions (
+           id, payment_id, provider_payment_id, kind, status, resolution,
+           resolution_note, resolved_by, resolved_at, details, created_at
+         )
+         VALUES (
+           'ex-mig-33b', 'p-mig-33', 'pay-mig-33', 'CAPTURED_THEN_REFUNDED', 'RESOLVED',
+           'SEAT_REVOKED', 'Verified full refund', 'u-mig-33', '2026-10-02T00:00:00Z',
+           '{}'::jsonb, '2026-10-02T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `INSERT INTO payment_exceptions (
+           id, payment_id, provider_payment_id, kind, status, resolution,
+           resolution_note, resolved_by, resolved_at, details, created_at
+         )
+         VALUES (
+           'ex-mig-33c', 'p-mig-33', 'pay-mig-33', 'REFUNDED_AFTER_SEAT_CONFIRMED', 'RESOLVED',
+           'NO_ACTION', 'Kept confirmed seat', 'u-mig-33', '2026-10-02T00:00:00Z',
+           '{}'::jsonb, '2026-10-02T00:00:00Z'
+         )`,
+      );
+
+      // 034 creates finance_job_cursors, payment_refund_syncs, and payments_paid_at_id_idx
+      await db.query(
+        `INSERT INTO finance_job_cursors (job_name, cursor_paid_at, cursor_payment_id, last_run_at, updated_at)
+         VALUES ('refund_discovery_daily_90d', '2026-10-01T00:00:00Z', 'p-mig-33', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payment_refund_syncs (payment_id, synced_at, refunds_found)
+         VALUES ('p-mig-33', '2026-10-02T00:00:00Z', 0)`,
+      );
+      const idx = await db.get<{ indexname: string }>(
+        `SELECT indexname FROM pg_indexes WHERE indexname = 'payments_paid_at_id_idx'`,
+      );
+      assert.equal(idx?.indexname, 'payments_paid_at_id_idx');
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('migration 035: payment hardening', () => {
+  it('keeps existing exceptions when upgrading from 034, accepts the partial-refund kind and creates the attempts table', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '035_payment_hardening');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, role, created_at, updated_at)
+         VALUES ('u-mig-35', 'mig35@example.com', 'STUDENT', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO pre_registrations (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('pre-mig-35', 'u-mig-35', 'topic_accounts_gst_class_11', 'CONFIRMED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payments (
+           id, user_id, pre_registration_id, amount_paise, currency, provider, provider_order_id,
+           provider_payment_id, status, billing_name, billing_email,
+           billing_mobile, paid_at, created_at, updated_at
+         )
+         VALUES (
+           'p-mig-35', 'u-mig-35', 'pre-mig-35', 1000, 'INR', 'RAZORPAY', 'ord-mig-35',
+           'pay-mig-35', 'PAID', 'Mig User', 'mig35@example.com',
+           '+91 98765 43210', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+         VALUES ('ex-mig-35', 'p-mig-35', 'pay-mig-35', 'REFUNDED_AFTER_SEAT_CONFIRMED', 'OPEN', '{}'::jsonb, '2026-10-01T00:00:00Z')`,
+      );
+
+      await runMigrations(db);
+
+      const kept = await db.get<{ kind: string; status: string }>(
+        `SELECT kind, status FROM payment_exceptions WHERE id = 'ex-mig-35'`,
+      );
+      assert.deepEqual(kept, {
+        kind: 'REFUNDED_AFTER_SEAT_CONFIRMED',
+        status: 'OPEN',
+      });
+      await db.query(
+        `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+         VALUES ('ex-mig-35b', 'p-mig-35', 'pay-mig-35', 'PARTIAL_REFUND_AFTER_SEAT_CONFIRMED', 'OPEN', '{}'::jsonb, '2026-10-02T00:00:00Z')`,
+      );
+      await assert.rejects(() =>
+        db.query(
+          `INSERT INTO payment_exceptions (id, payment_id, provider_payment_id, kind, status, details, created_at)
+           VALUES ('ex-mig-35c', 'p-mig-35', 'pay-mig-35', 'NOT_A_KIND', 'OPEN', '{}'::jsonb, '2026-10-02T00:00:00Z')`,
+        ),
+      );
+      await db.query(
+        `INSERT INTO payment_reconciliation_attempts (payment_id, task, attempts, last_attempt_at)
+         VALUES ('p-mig-35', 'REFUND_SYNC', 1, '2026-10-02T00:00:00Z')`,
+      );
+      await assert.rejects(() =>
+        db.query(
+          `INSERT INTO payment_reconciliation_attempts (payment_id, task, status, last_attempt_at)
+           VALUES ('p-mig-35', 'FAILED_CAPTURE_CHECK', 'GONE', '2026-10-02T00:00:00Z')`,
+        ),
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('migration 036: credit notes', () => {
+  it('upgrades a populated 035 database: existing invoices and refunds untouched, credit notes guarded', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '036_credit_notes');
+      await seedCatalogue(db);
+      await db.query(
+        `INSERT INTO users (id, email, role, created_at, updated_at)
+         VALUES ('u-mig-36', 'mig36@example.com', 'STUDENT', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO pre_registrations (id, user_id, topic_id, status, created_at, updated_at)
+         VALUES ('pre-mig-36', 'u-mig-36', 'topic_accounts_gst_class_11', 'CONFIRMED', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO tax_quotes (
+           id, quote_key, customer_email, item_type, item_id, customer_type,
+           taxable_amount_paise, gst_rate_basis_points, cgst_paise, sgst_paise,
+           igst_paise, total_gst_paise, total_amount_paise, supplier_state_code,
+           place_of_supply_state_code, supply_type, sac_code, calculation_version,
+           rounding_policy, status, expires_at, created_at)
+         VALUES ('q-mig-36', 'k', 'mig36@example.com', 'TOPIC', 'topic_accounts_gst_class_11',
+           'INDIVIDUAL', 10000, 1800, 900, 900, 0, 1800, 11800, '08', '08', 'INTRA_STATE',
+           '999293', 'v1', 'HALF_UP_COMPONENT_SUM', 'CONSUMED',
+           '2026-10-02T00:00:00Z', '2026-10-01T00:00:00Z')`,
+      );
+      await db.query(
+        `INSERT INTO payments (
+           id, user_id, pre_registration_id, amount_paise, currency, provider, provider_order_id,
+           provider_payment_id, status, billing_name, billing_email,
+           billing_mobile, paid_at, created_at, updated_at
+         )
+         VALUES (
+           'p-mig-36', 'u-mig-36', 'pre-mig-36', 11800, 'INR', 'RAZORPAY', 'ord-mig-36',
+           'pay-mig-36', 'PAID', 'Mig User', 'mig36@example.com',
+           '+91 98765 43210', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+         )`,
+      );
+      await db.query(
+        `UPDATE payments SET tax_status = 'QUOTED', tax_quote_id = 'q-mig-36' WHERE id = 'p-mig-36'`,
+      );
+      await db.query(
+        `INSERT INTO invoice_sequences (fiscal_year, current_sequence) VALUES ('26-27', 1)`,
+      );
+      await db.transaction(async tx => {
+        await tx.query(
+          `INSERT INTO invoices (id, invoice_number, payment_id, fiscal_year, sequence_number,
+             time_of_supply, issued_at, status, created_at, updated_at)
+           VALUES ('inv-mig-36', 'INV/26-27/000001', 'p-mig-36', '26-27', 1,
+             '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z', 'ISSUED',
+             '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')`,
+        );
+        await tx.query(
+          `INSERT INTO payment_tax_snapshots (
+             id, payment_id, invoice_id, quote_id, supplier_legal_name, supplier_gstin,
+             supplier_state_code, supplier_address, recipient_name, recipient_email,
+             recipient_mobile, recipient_customer_type, recipient_address_line1,
+             recipient_city, recipient_state, recipient_state_code, recipient_pin_code,
+             place_of_supply_state_code, supply_type, sac_code, taxable_amount_paise,
+             gst_rate_basis_points, cgst_rate_basis_points, cgst_paise,
+             sgst_rate_basis_points, sgst_paise, igst_rate_basis_points, igst_paise,
+             total_gst_paise, total_amount_paise, calculation_version, rounding_policy,
+             created_at)
+           VALUES ('snap-mig-36', 'p-mig-36', 'inv-mig-36', 'q-mig-36', 'Supplier', '08AAGCL9166P1ZL',
+             '08', 'Addr', 'Mig User', 'mig36@example.com', '+91 98765 43210', 'INDIVIDUAL',
+             'Line 1', 'Jaipur', 'Rajasthan', '08', '302006', '08', 'INTRA_STATE', '999293',
+             10000, 1800, 900, 900, 900, 900, 0, 0, 1800, 11800, 'v1',
+             'HALF_UP_COMPONENT_SUM', '2026-10-01T00:00:00Z')`,
+        );
+      });
+      await db.query(
+        `INSERT INTO payment_refunds (id, payment_id, provider, provider_refund_id, amount_paise,
+           currency, status, source, created_at, updated_at, processed_at)
+         VALUES ('rf-mig-36', 'p-mig-36', 'RAZORPAY', 'rfnd_mig_36', 5900, 'INR', 'PROCESSED',
+           'FINANCE_ADMIN', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z', '2026-10-02T00:00:00Z')`,
+      );
+
+      await runMigrations(db);
+
+      // Everything that existed is as it was
+      assert.equal(
+        (
+          await db.get<{ n: number | string }>(
+            'SELECT COUNT(*) AS n FROM invoices',
+          )
+        )?.n,
+        1,
+      );
+      assert.equal(
+        (
+          await db.get<{ status: string }>(
+            `SELECT status FROM payment_refunds WHERE id = 'rf-mig-36'`,
+          )
+        )?.status,
+        'PROCESSED',
+      );
+      assert.equal(
+        (
+          await db.get<{ n: number | string }>(
+            'SELECT COUNT(*) AS n FROM credit_notes',
+          )
+        )?.n,
+        0,
+      );
+
+      // The refund can now be credited, exactly once, with the number
+      // allocated from its own sequence
+      await db.query(
+        `INSERT INTO credit_note_sequences (fiscal_year, current_sequence) VALUES ('26-27', 1)`,
+      );
+      const insert = (
+        id: string,
+        total: number,
+        taxable: number,
+        gst: number,
+      ) =>
+        db.query(
+          `INSERT INTO credit_notes (id, credit_note_number, invoice_id, payment_id, refund_id,
+             fiscal_year, sequence_number, issued_at, taxable_amount_paise, cgst_paise,
+             sgst_paise, igst_paise, total_gst_paise, total_amount_paise,
+             cgst_rate_basis_points, sgst_rate_basis_points, igst_rate_basis_points,
+             calculation_version, rounding_policy, reason, created_at)
+           VALUES ($1, 'CN/26-27/000001', 'inv-mig-36', 'p-mig-36', 'rf-mig-36',
+             '26-27', 1, '2026-10-03T00:00:00Z', $3, $4, $4, 0, $5, $2, 900, 900, 0, 'v1',
+             'PROPORTIONAL_COMPONENT_HALF_UP_TAXABLE_BALANCING', 'REFUND_PROCESSED',
+             '2026-10-03T00:00:00Z')`,
+          [id, total, taxable, gst / 2, gst],
+        );
+      await assert.rejects(insert('cn-bad', 5900, 5000, 900 + 1)); // 5000 + 901 != 5900
+      await insert('cn-ok', 5900, 5000, 900);
+      await assert.rejects(insert('cn-dup', 5900, 5000, 900));
+      await assert.rejects(db.query(`DELETE FROM credit_notes`), /immutable/);
+
+      await db.query(
+        `INSERT INTO credit_note_issuance_attempts (refund_id, attempts, last_error, last_attempt_at, next_attempt_at)
+         VALUES ('rf-mig-36', 1, 'x', '2026-10-03T00:00:00Z', '2026-10-03T01:00:00Z')`,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+describe('migration 037: document files', () => {
+  const TABLES = [
+    'users',
+    'payments',
+    'payment_refunds',
+    'payment_tax_snapshots',
+    'invoices',
+    'invoice_sequences',
+    'credit_notes',
+    'credit_note_sequences',
+  ];
+  const digest = async (db: Awaited<ReturnType<typeof openDatabase>>) => {
+    const out: Record<string, string> = {};
+    for (const table of TABLES) {
+      const row = await db.get<{ h: string }>(
+        `SELECT md5(COALESCE(string_agg(t::text, '|' ORDER BY t::text), '')) AS h
+         FROM ${table} t`,
+      );
+      out[table] = String(row?.h);
+    }
+    return out;
+  };
+
+  it('upgrades a populated 036 database: every financial row untouched, document_files empty and guarded', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await migrateBefore(db, '037_document_files');
+      await seedCatalogue(db);
+      const fx: InsertedFixtures = await insertAllDocumentFixtures(db);
+      const before = await digest(db);
+      assert.ok(Object.values(before).every(Boolean));
+      assert.equal(
+        (
+          await db.get<{ n: string | number }>(
+            `SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_name = 'document_files'`,
+          )
+        )?.n.toString(),
+        '0',
+      );
+
+      await runMigrations(db);
+
+      assert.deepEqual(await digest(db), before);
+      assert.equal(
+        Number(
+          (
+            await db.get<{ n: number | string }>(
+              'SELECT COUNT(*) AS n FROM document_files',
+            )
+          )?.n,
+        ),
+        0,
+      );
+      await insertDocumentFile(db, {
+        id: 'doc-mig-37',
+        invoiceId: fx.invoices.intra.invoiceId,
+      });
+      await assert.rejects(db.query('DELETE FROM document_files'), /immutable/);
+      await assert.rejects(
+        insertDocumentFile(db, { invoiceId: fx.invoices.intra.invoiceId }),
+        /duplicate key/,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+});
+
 const ROSTER_QNA_MIGRATION = '031_roster_topic_qna_lesson';
 const QNA_LESSON_TITLE = 'Q&A session';
 const ROSTER_TOPIC_IDS = new Set(
@@ -840,6 +1207,141 @@ describe('Q&A curriculum for roster topics', () => {
         [QNA_LESSON_TITLE],
       );
       assert.equal(seededQnaCount?.count, ROSTER_TOPIC_IDS.size);
+    } finally {
+      await db.close();
+    }
+  });
+});
+
+// Two lines of work added migrations 028 onwards at the same time: main's
+// topic tests, contact details, session history, roster changes and
+// stand-alone topic tests, and the production-readiness branch's sign-up
+// codes, payment exceptions, credit notes and documents. They were merged
+// with their ids and SQL unchanged, so the numeric prefix 028 to 033 appears
+// twice. The runner records each
+// migration by its whole id and applies the ones not yet recorded, in list
+// order, so that is safe: but an id must never repeat, and either line's
+// migrations must be able to run first.
+describe('migration list after merging two lines of work', () => {
+  const MAIN_LINE = new Set([
+    '028_topic_test_attempts',
+    '029_account_contact_and_optional_address',
+    '030_auth_session_history',
+    '031_roster_topic_qna_lesson',
+    '032_quadratic_equations_january_batches',
+    '033_topic_tests_stand_alone',
+  ]);
+
+  it('never repeats a migration id', () => {
+    const ids = MIGRATIONS.map(item => item.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  it('keeps every id as "<number>_<name>", in a number order that only repeats 028 to 033', () => {
+    const numbers = MIGRATIONS.map(item => Number(item.id.slice(0, 3)));
+    for (const [index, id] of MIGRATIONS.map(item => item.id).entries()) {
+      assert.match(id, /^\d{3}_[a-z0-9_]+$/, id);
+      if (index > 0) {
+        assert.ok(
+          numbers[index]! >= numbers[index - 1]! - 10,
+          `${id} is not far out of order`,
+        );
+      }
+    }
+    const repeated = numbers.filter(
+      (number, index) => numbers.indexOf(number) !== index,
+    );
+    assert.deepEqual(
+      [...new Set(repeated)].sort(),
+      [28, 29, 30, 31, 32, 33],
+      'only the merged range repeats a prefix',
+    );
+  });
+
+  const schemaOf = async (
+    migrations: readonly (typeof MIGRATIONS)[number][],
+  ) => {
+    const fresh = await openDatabase(':memory:');
+    try {
+      // An unmigrated database: replay `migrations` in the given order
+      await fresh.exec(
+        'CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL)',
+      );
+      for (const migration of migrations) {
+        await fresh.exec(migration.sql);
+        await fresh.query(
+          'INSERT INTO schema_migrations (id, applied_at) VALUES ($1, $2)',
+          [migration.id, new Date().toISOString()],
+        );
+      }
+      const columns = await fresh.all<{ line: string }>(
+        `SELECT table_name || '.' || column_name || ':' || data_type || ':' || is_nullable AS line
+         FROM information_schema.columns WHERE table_schema = 'public'
+         ORDER BY 1`,
+      );
+      const constraints = await fresh.all<{ line: string }>(
+        `SELECT conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) AS line
+         FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+         ORDER BY 1`,
+      );
+      return {
+        columns: columns.map(row => row.line),
+        constraints: constraints.map(row => row.line),
+      };
+    } finally {
+      await fresh.close();
+    }
+  };
+
+  it('builds the same schema whichever line runs first', async () => {
+    const mainLast = MIGRATIONS.filter(item => !MAIN_LINE.has(item.id)).concat(
+      MIGRATIONS.filter(item => MAIN_LINE.has(item.id)),
+    );
+    // The numbers up to 027 are shared; "038" depends only on our line
+    const [actual, reordered] = await Promise.all([
+      schemaOf(MIGRATIONS),
+      schemaOf(mainLast),
+    ]);
+    assert.deepEqual(actual.columns, reordered.columns);
+    assert.deepEqual(actual.constraints, reordered.constraints);
+    assert.ok(
+      actual.columns.some(line => line.startsWith('test_attempts.')),
+      'test attempts are there',
+    );
+    assert.ok(
+      actual.columns.some(line => line.startsWith('credit_notes.')),
+      'credit notes are there',
+    );
+  });
+});
+
+describe('migration 038: sign-up requests keep their contact details', () => {
+  it('stores all four details or none, and a PIN code in the 6-digit form', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      await runMigrations(db);
+      const insert = (id: string, extra: string) =>
+        db.query(
+          `INSERT INTO sign_up_verifications (id, email, created_at, expires_at${extra.split('|')[0]})
+           VALUES ($1, $2, now(), now() + interval '1 hour'${extra.split('|')[1]})`,
+          [id, `${id}@example.com`],
+        );
+      await insert('none', '|');
+      await insert(
+        'all',
+        ", mobile, state, city, pin_code|, '+91 98765 43210', 'Rajasthan', 'Jaipur', '302006'",
+      );
+      await assert.rejects(
+        insert('partial', ", mobile|, '+91 98765 43210'"),
+        /sign_up_verifications_contact_all_or_none/,
+      );
+      await assert.rejects(
+        insert(
+          'badpin',
+          ", mobile, state, city, pin_code|, '+91 98765 43210', 'Rajasthan', 'Jaipur', '12345'",
+        ),
+        /pin_code/,
+      );
     } finally {
       await db.close();
     }

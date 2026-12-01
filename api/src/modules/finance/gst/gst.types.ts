@@ -45,6 +45,11 @@ export const GST_ERROR_CODE = {
   invalidCustomerType: 'INVALID_CUSTOMER_TYPE',
   unsupportedPricingMode: 'UNSUPPORTED_PRICING_MODE',
   monetaryOverflow: 'MONETARY_OVERFLOW',
+  // Credit notes (refunds of an issued invoice)
+  invalidRefundAmount: 'INVALID_REFUND_AMOUNT',
+  refundExceedsRemaining: 'REFUND_EXCEEDS_REMAINING_INVOICE_AMOUNT',
+  creditExceedsComponent: 'CREDIT_EXCEEDS_INVOICE_COMPONENT',
+  inconsistentSnapshot: 'INCONSISTENT_INVOICE_SNAPSHOT',
 } as const;
 
 export type GstErrorCode = (typeof GST_ERROR_CODE)[keyof typeof GST_ERROR_CODE];

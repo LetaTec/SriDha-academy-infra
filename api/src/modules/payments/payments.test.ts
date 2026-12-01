@@ -9,7 +9,7 @@ import {
 } from '../../test/fakeRazorpay.js';
 import {
   startTestServer,
-  validRegistration,
+  testStudent,
   type TestClient,
 } from '../../test/testServer.js';
 
@@ -40,7 +40,7 @@ describe('payments', () => {
   before(async () => {
     server = await startTestServer({ paymentGateway: createFakeRazorpay() });
     student = server.createClient();
-    await student.request('POST', '/api/auth/register', validRegistration());
+    await server.signUpStudent(testStudent(), student);
   });
 
   after(async () => {
@@ -217,7 +217,7 @@ describe('payments', () => {
       ...BILLING,
     });
     assert.equal(again.status, 409);
-    assert.equal(again.body.code, 'ALREADY_ENROLLED');
+    assert.equal(again.body.code, 'CHECKOUT_UNAVAILABLE');
   });
 
   it('pre-registers for a topic without batches at the full fee', async () => {
@@ -292,7 +292,7 @@ describe('payments without Razorpay keys', () => {
     const server = await startTestServer();
     try {
       const student = server.createClient();
-      await student.request('POST', '/api/auth/register', validRegistration());
+      await server.signUpStudent(testStudent(), student);
       const checkout = await student.request('POST', '/api/payments/checkout', {
         kind: 'PRE_REGISTRATION',
         topicId: PRE_REGISTER_TOPIC,
