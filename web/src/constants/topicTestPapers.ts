@@ -6,6 +6,8 @@ import { type PaperRow, toPaper } from './paperRows';
 import { TOPIC_TEST_EXPLANATIONS } from './topicTestExplanations';
 import { TOPIC_TEST_WEEK_100_ROWS } from './topicTestsWeek100';
 import { TOPIC_TEST_WEEK_100_EXPLANATIONS } from './topicTestsWeek100Explanations';
+import { TOPIC_TEST_WEEK_101_ROWS } from './topicTestsWeek101';
+import { TOPIC_TEST_WEEK_101_EXPLANATIONS } from './topicTestsWeek101Explanations';
 
 // Topic-wise test papers: 50 hard questions on one topic, keyed by the
 // test's id (api/src/db/topicTests.ts, which gives the test's name and
@@ -2235,11 +2237,13 @@ const WEEKLY_TOPIC_TEST_ROWS: Readonly<
   Record<number, Readonly<Record<string, readonly PaperRow[]>>>
 > = {
   100: TOPIC_TEST_WEEK_100_ROWS,
+  101: TOPIC_TEST_WEEK_101_ROWS,
 };
 const WEEKLY_TOPIC_TEST_EXPLANATIONS: Readonly<
   Record<number, Readonly<Record<string, readonly string[]>>>
 > = {
   100: TOPIC_TEST_WEEK_100_EXPLANATIONS,
+  101: TOPIC_TEST_WEEK_101_EXPLANATIONS,
 };
 
 // The paper written for a test for one week, or null when that week has

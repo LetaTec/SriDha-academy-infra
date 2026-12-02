@@ -523,7 +523,7 @@ export const SAMPLE_PAPER_WEEK_100_EXPLANATIONS: Readonly<
     'The others are squares of odd numbers',
     'The others are flowers',
     'An author creates a book; an artist creates a painting',
-    'Only the given statement is certain',
+    'Pens are inside blue things, which are inside light things',
     '7 + 12 − 1',
     'Today is Wednesday',
     'Two small triangles and the whole one',

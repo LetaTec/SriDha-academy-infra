@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 
 import type { WeeklyPaper } from './paperList.js';
@@ -28,7 +28,10 @@ export type QuestionWriter = {
   ) => Promise<(number | null)[]>;
 };
 
-const MODEL = 'claude-opus-5-5';
+// Claude Haiku 5.5: the low-cost model, a dollar or two a week for every
+// paper. Each question is still checked by answering it again without the
+// key, and only questions that agree are used.
+const MODEL = 'claude-haiku-5-5';
 // Room for the model's thinking as well as the questions
 const MAX_TOKENS = 64_000;
 
@@ -62,7 +65,7 @@ Each question must make sense alone: no figures, diagrams, tables you have not w
 
 The explanation is one or two short sentences saying why the right answer is right.`;
 
-const textOf = (message: Anthropic.Beta.BetaMessage) =>
+const textOf = (message: Anthropic.Message) =>
   message.content
     .flatMap(block => (block.type === 'text' ? [block.text] : []))
     .join('');
@@ -74,14 +77,12 @@ export const createClaudeQuestionWriter = (apiKey: string): QuestionWriter => {
     schema: Schema,
     prompt: string,
   ): Promise<z.infer<Schema>> => {
-    const stream = client.beta.messages.stream({
+    const stream = client.messages.stream({
       model: MODEL,
       max_tokens: MAX_TOKENS,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
       output_config: {
         effort: 'high',
-        format: betaZodOutputFormat(schema),
+        format: zodOutputFormat(schema),
       },
       messages: [{ role: 'user', content: prompt }],
     });

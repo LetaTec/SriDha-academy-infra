@@ -2648,7 +2648,7 @@ export const SAMPLE_PAPER_WEEK_100_ROWS: Readonly<
       'T-shaped',
     ],
     [
-      'At STP, 22.4 L of an ideal gas contains',
+      'Taking the molar volume at STP as 22.4 L, 22.4 L of an ideal gas contains',
       '1 mole',
       '2 moles',
       '0.5 mole',
@@ -2911,11 +2911,11 @@ export const SAMPLE_PAPER_WEEK_100_ROWS: Readonly<
       'Brush',
     ],
     [
-      'All cats are animals. Some animals are pets. Which conclusion follows definitely?',
-      'All cats are animals',
-      'All pets are cats',
-      'Some cats are pets',
-      'No cat is a pet',
+      'All pens are blue. All blue things are light. Which conclusion follows definitely?',
+      'All pens are light',
+      'All light things are pens',
+      'Some blue things are not pens',
+      'No pen is light',
     ],
     [
       'In a row, Arun is 7th from the left and 12th from the right. How many people are in the row?',
