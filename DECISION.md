@@ -1889,3 +1889,35 @@ Preserves both histories exactly, keeps the email-verification security fix, and
 ### 5. Consequences / Trade-offs
 
 A visitor who wants a topic test must sign up first. Whether staff should be able to confirm a seat after a batch's start time is an open owner question. Production and preview migration history is unknown; compatibility was tested on throwaway PostgreSQL 16 in both orders, not on a production copy.
+
+## DEC-042: Google Analytics 4 Integration (Consent-Gated, Browser-Side)
+
+- **Decision ID**: `DEC-042`
+- **Date**: `2026-12-02`
+- **Decision Title**: Add GA4 in the website only, behind consent, with server-verified purchases
+- **Status**: Implemented & Locally Verified (not deployed)
+
+### 1. Context / Problem
+
+The Rashi Tyagi Instagram campaign needs measurement of visits, sign-ups and paid enrolments. The site had no analytics and no consent mechanism, a CSP without inline scripts, and sensitive URLs (`/admin-sign-in?token=`).
+
+### 2. Decision(s)
+
+- `web/src/analytics/` loads `gtag.js` from the bundle only after the visitor accepts (default `VITE_GA_CONSENT_MODE=required`); `VITE_GA_MEASUREMENT_ID` unset means off.
+- Page views come from the router (path changes only); token-bearing paths are never reported; payloads are scrubbed of personal data.
+- First touch (90 days) and last touch (30 days) UTM attribution, in `localStorage` only with consent.
+- `purchase` fires only when `/payments/verify` returns `PAID`, deduplicated by payment id.
+- CSP gains only the Google script, image and connect origins needed.
+- No API, database or payment-flow change.
+
+### 3. Alternatives Considered
+
+Google Tag Manager (inline snippet and broader CSP); Measurement Protocol now (needs an API secret and a stored `client_id`, so a migration); loading without consent.
+
+### 4. Reason
+
+Smallest change that gives trustworthy campaign and conversion numbers without touching payments or student data.
+
+### 5. Consequences / Trade-offs
+
+Browser-side purchases miss webhook-only payments and refunds; Measurement Protocol is the documented follow-up and needs an owner decision. Consent default and privacy-policy wording need legal review. GA4 admin settings (history page views off, custom dimensions) are manual. See `docs/analytics/GA4_IMPLEMENTATION.md`.

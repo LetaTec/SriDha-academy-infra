@@ -1,0 +1,42 @@
+/* A flat bar along the foot of the page: ivory, a thin forest rule, square
+   corners, no motion. It sits above page content and below dialogs. */
+.bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-header);
+  padding: var(--space-2) 0;
+  background: var(--color-bg-raised);
+  border-top: var(--border-width-base) solid var(--color-border-strong);
+}
+
+.content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.message {
+  flex: 1 1 24rem;
+  max-width: 48rem;
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+@media (--viewport-sm) {
+  .actions {
+    width: 100%;
+  }
+
+  .actions > * {
+    flex: 1 1 0;
+  }
+}

@@ -1,6 +1,11 @@
-import { memo, useId, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import cx from 'classnames/bind';
 
+import {
+  itemFromPreview,
+  trackSelectItem,
+  trackViewItemList,
+} from '@/analytics';
 import { TopicSubtopicsOverlay } from '@components/catalogue/TopicSubtopicsOverlay/TopicSubtopicsOverlay';
 import { ButtonBase } from '@components/ui/ButtonBase/ButtonBase';
 import { Card } from '@components/ui/Card/Card';
@@ -89,6 +94,9 @@ export type TopicPreviewGridProps = {
   columns?: 2 | 4;
   // Show only the first few topics, e.g. in the compact sign-in panel
   limit?: number;
+  // Names this list for analytics (a list view and each card chosen from
+  // it). Without it nothing is reported for the grid.
+  analyticsList?: { id: string; name: string };
 };
 
 // Grid of topic cards. The whole card is one button that opens the payment
@@ -100,10 +108,24 @@ const TopicPreviewGridView = ({
   columns = 4,
   limit,
   previews,
+  analyticsList,
 }: TopicPreviewGridProps) => {
   const overlayId = useId();
   const [query, setQuery] = useState('');
   const topics = searchTopicPreviews(previews, query).results.slice(0, limit);
+
+  // The list is reported once, when its topics first appear: not again for
+  // every letter typed into the search box
+  const listReported = useRef(false);
+  useEffect(() => {
+    if (!analyticsList || listReported.current || topics.length === 0) return;
+    listReported.current = true;
+    trackViewItemList(
+      analyticsList.id,
+      analyticsList.name,
+      topics.map(preview => itemFromPreview(preview)),
+    );
+  }, [analyticsList, topics]);
 
   return (
     <div className={cn('grid')}>
@@ -136,7 +158,17 @@ const TopicPreviewGridView = ({
                   preview.level,
                 )}
                 aria-describedby={descriptionId}
-                onClick={() => onChooseTopic(preview.catalogueTopicId)}
+                onClick={() => {
+                  if (analyticsList) {
+                    trackSelectItem(
+                      analyticsList.id,
+                      analyticsList.name,
+                      itemFromPreview(preview),
+                      index,
+                    );
+                  }
+                  onChooseTopic(preview.catalogueTopicId);
+                }}
               >
                 <span className={cn('preview')}>
                   <Card

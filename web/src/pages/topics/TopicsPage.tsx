@@ -34,6 +34,8 @@ const cn = cx.bind(styles);
 
 const TITLE_ID = 'topics-page-title';
 
+const TOPICS_PAGE_LIST = { id: 'topics_page', name: 'Topics page' } as const;
+
 // Every topic we teach, searchable, with class, stream and availability
 // filters in a side panel. Subject tabs show one subject at a time; within a subject,
 // each class has its own row. "Enrol now" and "Pre-register now" open the
@@ -172,6 +174,7 @@ const TopicsPage = () => {
                       previews={classGroup.topics}
                       onChooseTopic={openCheckout}
                       showSearch={false}
+                      analyticsList={TOPICS_PAGE_LIST}
                     />
                   </div>
                 ))}

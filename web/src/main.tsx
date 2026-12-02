@@ -4,6 +4,7 @@ import { RouterProvider } from 'react-router-dom';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { z } from 'zod';
 
+import { initAnalytics } from '@/analytics';
 import { AuthProvider } from '@context/AuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import '@styles/tokens.css';
@@ -38,6 +39,9 @@ if (!rootElement) {
 
 if (!redirectToCanonicalHost()) {
   initErrorReporting();
+  // Google Analytics: does nothing without a Measurement ID, and nothing
+  // until the visitor accepts when consent is required
+  initAnalytics(router);
   preloadPriceFonts();
 
   ReactDOM.createRoot(rootElement).render(

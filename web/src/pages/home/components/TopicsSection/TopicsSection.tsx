@@ -20,6 +20,8 @@ const cn = cx.bind(styles);
 
 const TITLE_ID = 'topics-title';
 
+const HOME_TOPICS_LIST = { id: 'home_topics', name: 'Home topics' } as const;
+
 export type TopicsSectionProps = {
   catalogue: CatalogueState;
   onOpenTopic?: (topicId: string) => void;
@@ -72,6 +74,7 @@ export const TopicsSection = ({
             previews={previews}
             onChooseTopic={openCheckout}
             limit={HOME_TOPIC_COUNT}
+            analyticsList={HOME_TOPICS_LIST}
           />
           <div className={cn('more')}>
             <ButtonRouteLink

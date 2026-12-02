@@ -1,10 +1,16 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import cx from 'classnames/bind';
 import { z } from 'zod';
 
 import { canViewMyBatches } from '@/access/account';
+import {
+  itemFromPreview,
+  trackAddPaymentInfo,
+  trackBeginCheckout,
+  trackPurchase,
+} from '@/analytics';
 import { canAnswerPapers } from '@/access/papers';
 import { AccountDialog } from '@components/auth/AccountDialog/AccountDialog';
 import { Button, ButtonRouteLink } from '@components/ui/Button/Button';
@@ -332,6 +338,20 @@ const CheckoutDetails = ({
     (!isEnrolment || batch !== null) &&
     (!isTest || isSignedIn);
 
+  // What is being bought, for analytics. The batch is part of it when one
+  // is chosen. Never anything about the buyer.
+  const batchName = batch?.name ?? null;
+  const analyticsKind = isTest ? 'test' : 'class';
+
+  // Checkout has begun once the student could actually pay: a visitor who
+  // still has to sign up for a topic test is not counted until they can
+  const beganCheckout = useRef(false);
+  useEffect(() => {
+    if (!canPay || beganCheckout.current) return;
+    beganCheckout.current = true;
+    trackBeginCheckout([itemFromPreview(preview, analyticsKind, batchName)]);
+  }, [canPay, preview, analyticsKind, batchName]);
+
   const {
     register,
     handleSubmit,
@@ -442,6 +462,15 @@ const CheckoutDetails = ({
         return;
       }
 
+      // What the server charges (never recomputed here): used for the
+      // payment-info and purchase events
+      const chargedItem = {
+        ...itemFromPreview(preview, analyticsKind, batchName),
+        pricePaise: checkout.amount.amountPaise,
+      };
+      // The server has accepted the billing details and made the order
+      trackAddPaymentInfo([chargedItem]);
+
       const result = await payWithRazorpay(checkout, billingPayload).catch(
         () => {
           setPaymentError(CHECKOUT_TEXT.loadFailed);
@@ -461,6 +490,17 @@ const CheckoutDetails = ({
         throw new Error(CHECKOUT_TEXT.verifyFailed);
       });
       refreshAfterPayment();
+      // A purchase is reported only when the API says Razorpay captured the
+      // payment. Not when the payment window closes, not for a payment still
+      // being confirmed (the browser cannot know how that ends), and never
+      // for a failed or abandoned one.
+      if (payment.status === PAYMENT_STATUS.paid) {
+        trackPurchase({
+          transactionId: payment.paymentId,
+          amountPaise: checkout.amount.amountPaise,
+          items: [chargedItem],
+        });
+      }
       // Paid only once Razorpay reports the capture; until then the
       // student is told it is being confirmed, never that the seat is theirs
       setStage(

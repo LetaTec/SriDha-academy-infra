@@ -1,9 +1,13 @@
 import { Link } from 'react-router-dom';
 import cx from 'classnames/bind';
 
+import { requestConsentPrompt } from '@/analytics';
+import { analyticsAsksForConsent } from '@components/analytics/ConsentBar/useAnalyticsChoice';
 import { BrandLogo } from '@components/brand/BrandLogo/BrandLogo';
+import { ButtonBase } from '@components/ui/ButtonBase/ButtonBase';
 import { Container } from '@components/ui/Container/Container';
 import { Text } from '@components/ui/Text/Text';
+import { ANALYTICS_TEXT } from '@constants/analytics';
 import { BRAND, FOOTER_COLUMNS } from '@constants/home';
 
 import styles from './SiteFooter.module.css';
@@ -47,6 +51,15 @@ export const SiteFooter = () => {
 
         <div className={cn('bottom')}>
           <span>{BRAND.copyright}</span>
+          {/* Taking a choice back is as easy as making it */}
+          {analyticsAsksForConsent() ? (
+            <ButtonBase
+              className={cn('control')}
+              onClick={requestConsentPrompt}
+            >
+              {ANALYTICS_TEXT.footerControl}
+            </ButtonBase>
+          ) : null}
           <span>{BRAND.footerNote}</span>
         </div>
       </Container>

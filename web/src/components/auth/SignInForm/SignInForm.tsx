@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 
+import { trackLogin } from '@/analytics';
 import { PasswordField } from '@components/auth/PasswordField/PasswordField';
 import { Button } from '@components/ui/Button/Button';
 import {
@@ -42,7 +43,10 @@ export const SignInForm = ({ onSignedIn }: SignInFormProps) => {
     clearFormError();
 
     try {
-      onSignedIn(await signInStudent({ ...values, rememberMe: true }));
+      const user = await signInStudent({ ...values, rememberMe: true });
+      // Signed in: only now is it a login (nothing about the student is sent)
+      trackLogin('password');
+      onSignedIn(user);
     } catch (error) {
       handleApiError(error);
     }
