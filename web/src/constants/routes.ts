@@ -22,10 +22,14 @@ export const APP_ROUTES = {
   // Retired: there is no refund policy for now; old links go home
   REFUNDS: '/refund-policy',
   CONTACT: '/contact',
+  PRIVACY: '/privacy',
   // Super and finance admins
   TEAM_ORDERS: '/team/orders',
   TEAM_REFUNDS: '/team/refunds',
 } as const;
+
+// Topic test pages are /topic-tests/<topic id>
+export const TOPIC_TEST_PATH_PREFIX = APP_ROUTES.TOPIC_TESTS;
 
 // In-page anchors on the homepage, shared by the header, footer and CTAs.
 export const HOME_SECTION_ID = {

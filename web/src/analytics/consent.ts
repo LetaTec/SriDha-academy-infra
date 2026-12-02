@@ -75,3 +75,15 @@ export const subscribeToConsent = (listener: Listener) => {
     listeners.delete(listener);
   };
 };
+
+// A choice made in another tab of this browser reaches this one too, so
+// withdrawing in one tab stops analytics in all of them (the storage event
+// fires only in the other tabs). A null key means all site data was cleared.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key !== null && event.key !== CONSENT_STORAGE_KEY) return;
+    promptRequested = false;
+    const choice = readConsent();
+    for (const listener of listeners) listener(choice);
+  });
+}

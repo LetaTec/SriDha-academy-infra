@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 
-import { trackLogin } from '@/analytics';
+import { trackPasswordReset } from '@/analytics';
 import { PasswordField } from '@components/auth/PasswordField/PasswordField';
 import { Button } from '@components/ui/Button/Button';
 import {
@@ -111,7 +111,7 @@ const EnterCodeStep = ({
     try {
       const user = await confirmPasswordReset({ email, ...values });
       // The reset also signs the student in
-      trackLogin('password_reset');
+      trackPasswordReset();
       onReset(user);
     } catch (error) {
       handleApiError(error);

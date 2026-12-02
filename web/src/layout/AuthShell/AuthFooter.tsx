@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import cx from 'classnames/bind';
 
+import { AnalyticsChoicesControl } from '@components/analytics/AnalyticsChoicesControl/AnalyticsChoicesControl';
 import { BrandLogo } from '@components/brand/BrandLogo/BrandLogo';
 import { Container } from '@components/ui/Container/Container';
 import { Text } from '@components/ui/Text/Text';
@@ -79,6 +80,7 @@ export const AuthFooter = () => {
 
         <div className={cn('bottom')}>
           <span>{AUTH_FOOTER_TEXT.copyright}</span>
+          <AnalyticsChoicesControl className={cn('control')} />
           <span>{AUTH_FOOTER_TEXT.note}</span>
         </div>
       </Container>

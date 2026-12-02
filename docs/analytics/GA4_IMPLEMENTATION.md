@@ -20,20 +20,33 @@ Everything is in `web/src/analytics/`. Nothing in `api/` changed.
 | `items.ts`          | Maps catalogue previews to GA4 items                                                                        |
 | `index.ts`          | `initAnalytics(router)`, called once from `main.tsx`; idempotent                                            |
 
-The consent bar is `components/analytics/ConsentBar`, mounted in `SiteShell`; the footer has an "Analytics choices" control that reopens it.
+The consent bar is `components/analytics/ConsentBar`, mounted in `SiteShell` and `AuthShell` (the policy pages); the footer has an "Analytics choices" control that reopens it.
 
 ## 2. Initialisation and page views
 
 - `initAnalytics(router)` returns without doing anything when no valid ID is configured.
 - `gtag('config', id, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false })`. The site sends its own `page_view`, so there is exactly one per route change.
 - A page view fires when the router is idle and the **path** changed. Query-only changes (topic dialog, filters) do not fire one.
-- `/team`, `/admin-sign-in` and `/reset-password` are never reported (they can carry one-time tokens).
-- `page_location` keeps origin, path and valid `utm_*` parameters only. `page_referrer` is an external origin only.
-- Titles: the site has one document title, so every page reports it. Per-page titles are a follow-up.
+- `/team*`, `/admin-sign-in` and `/reset-password` (one-time tokens) are never reported, matched case-insensitively and after decoding, as the router does. Old links that only redirect (`/login`, `/register`, `/forgot-password`, `/my-learning`, `/refund-policy`, `/model-paper`) are not reported either, so a visit is not counted twice under a title that does not exist.
+- `page_location` keeps origin, path and valid `utm_*` parameters only. `page_referrer` is the external site's origin on the first page view (no path or query) and the previous page's clean address afterwards.
+- Titles: every route has a real document title, `SriDha Academy | <page>` (Home, Topics, About, Test Paper, Topic Test Paper, Topic Test, Checkout, Terms and Conditions, Privacy Policy, Contact, Page not found). A subject filter on the Topics page names the subject (`SriDha Academy | Mathematics`). One pure function, `pageTitleFor` (`web/src/utils/pageTitle.ts`), feeds both `document.title` (`app/documentTitle.ts`, updated on every navigation) and the `page_view` `page_title`, so they always agree. Titles come only from the path and a validated subject value, never from other query text. The static title in `index.html` remains for crawlers and the moment before the app starts.
 
 ## 3. Consent
 
-Default `required`: nothing loads, no cookie is set and nothing is stored until the visitor presses **Accept analytics**. `VITE_GA_CONSENT_MODE=not_required` loads analytics without asking. "No thanks", or withdrawing from the footer, sets `ga-disable-<id>`, expires the `_ga` cookies, clears stored attribution and purchase memory. Whether `required` is the right default for Indian visitors is a legal decision for the owner (open decision O6 in `docs/finance-platform-architecture.md`).
+Default `required`: nothing loads, no cookie is set and nothing is stored until the visitor presses **Accept analytics**. `VITE_GA_CONSENT_MODE=not_required` loads analytics without asking. "No thanks", or withdrawing from the footer, sets `ga-disable-<id>`, expires the `_ga` cookies, clears stored attribution and purchase memory. The bar links to the privacy policy, and "Analytics choices" at the foot of **every** page (the main site and the policy pages) brings it back, so withdrawing is as easy as accepting. Whether `required` is the right default for Indian visitors, and the policy wording, need legal review before production (open decision O6 in `docs/finance-platform-architecture.md`).
+
+### Before consent, and a reload
+
+The campaign in the arrival address is read into memory only. Before a choice, nothing is written: no cookie, no `localStorage`, no `sessionStorage` (tests assert this). Consequences, by design:
+
+| Visitor does                                           | Campaign kept?                                                                                                |
+| :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| Browses the site in the same tab, then accepts         | Yes (memory)                                                                                                  |
+| Reloads while still on the campaign link, then accepts | Yes (the address still carries it)                                                                            |
+| Moves to another page, reloads, then accepts           | No (it was never stored; keeping it would need a cookie or `sessionStorage`, which is storage before consent) |
+| Accepts on the campaign link                           | Yes, stored for 90 / 30 days                                                                                  |
+
+Consent is shared across tabs: a choice made in one tab reaches the others through the `storage` event, so withdrawing stops analytics everywhere in that browser.
 
 ## 4. Campaign attribution
 
@@ -53,27 +66,28 @@ Rashi Tyagi campaign link:
 
 ## 5. Event matrix
 
-| Event                                       | Trigger                                                     | Source                            | Parameters                                                                           | Status                         |
-| :------------------------------------------ | :---------------------------------------------------------- | :-------------------------------- | :----------------------------------------------------------------------------------- | :----------------------------- |
-| `page_view`                                 | Router idle, path changed                                   | `pageViews.ts`                    | `page_location`, `page_title`, `page_path`, `page_referrer`                          | Implemented                    |
-| `view_item_list`                            | Topic cards first shown (home, Topics page), once per mount | `TopicPreviewGrid`                | `item_list_id`, `item_list_name`, `items` (max 20)                                   | Implemented                    |
-| `select_item`                               | Topic card clicked                                          | `TopicPreviewGrid`                | list id and name, one item with `index`                                              | Implemented                    |
-| `view_item`                                 | Topic dialog opened                                         | `HomePage`                        | one item, `currency`, `value`                                                        | Implemented                    |
-| `sign_up`                                   | Account created and confirmed                               | `SignUpForm`                      | `method: email_code`, attribution                                                    | Implemented                    |
-| `login`                                     | Password sign-in or password reset succeeded                | `SignInForm`, `ResetPasswordForm` | `method: password` or `password_reset`, attribution                                  | Implemented                    |
-| `begin_checkout`                            | Checkout is payable (once)                                  | `CheckoutPage`                    | items, `currency`, `value`, attribution                                              | Implemented                    |
-| `add_payment_info`                          | Razorpay order created                                      | `CheckoutPage`                    | `payment_type: razorpay`, items, `value`, attribution                                | Implemented                    |
-| `purchase`                                  | `/payments/verify` returned `status: PAID`                  | `CheckoutPage`                    | `transaction_id` (payment id), `value` (rupees), `currency: INR`, items, attribution | Implemented                    |
-| `scroll`, `click` (outbound, file download) | Enhanced Measurement in GA4                                 | GA4 admin                         | n/a                                                                                  | Not coded, to avoid duplicates |
-| `refund`                                    | -                                                           | -                                 | -                                                                                    | Not implemented (section 7)    |
+| Event                                       | Trigger                                                                              | Source              | Parameters                                                                           | Status                         |
+| :------------------------------------------ | :----------------------------------------------------------------------------------- | :------------------ | :----------------------------------------------------------------------------------- | :----------------------------- |
+| `page_view`                                 | Router idle, path changed                                                            | `pageViews.ts`      | `page_location`, `page_title`, `page_path`, `page_referrer`                          | Implemented                    |
+| `view_item_list`                            | Topic cards first shown (home, Topics page), once per mount                          | `TopicPreviewGrid`  | `item_list_id`, `item_list_name`, `items` (max 20)                                   | Implemented                    |
+| `select_item`                               | Topic card clicked                                                                   | `TopicPreviewGrid`  | list id and name, one item with `index`                                              | Implemented                    |
+| `view_item`                                 | Topic dialog opened                                                                  | `HomePage`          | one item, `currency`, `value`                                                        | Implemented                    |
+| `sign_up`                                   | Account created and confirmed                                                        | `SignUpForm`        | `method: email_code`, attribution                                                    | Implemented                    |
+| `login`                                     | Password sign-in succeeded (and only that)                                           | `SignInForm`        | `method: password`, attribution                                                      | Implemented                    |
+| `password_reset_completed`                  | A forgotten password was replaced (it also signs the student in, but is not a login) | `ResetPasswordForm` | attribution                                                                          | Implemented, custom event      |
+| `begin_checkout`                            | Checkout is payable (once)                                                           | `CheckoutPage`      | items, `currency`, `value`, attribution                                              | Implemented                    |
+| `add_payment_info`                          | Razorpay order created                                                               | `CheckoutPage`      | `payment_type: razorpay`, items, `value`, attribution                                | Implemented                    |
+| `purchase`                                  | `/payments/verify` returned `status: PAID`                                           | `CheckoutPage`      | `transaction_id` (payment id), `value` (rupees), `currency: INR`, items, attribution | Implemented                    |
+| `scroll`, `click` (outbound, file download) | Enhanced Measurement in GA4                                                          | GA4 admin           | n/a                                                                                  | Not coded, to avoid duplicates |
+| `refund`                                    | -                                                                                    | -                   | -                                                                                    | Not implemented (section 7)    |
 
-Session restore does not fire `login`. Items use `item_category` `topic_class` or `topic_test`, `item_category2` subject slug, `item_category3` level, `item_variant` batch name.
+Session restore and password reset never fire `login`, so login counts are honest. Items use `item_category` `topic_class` or `topic_test`, `item_category2` subject slug, `item_category3` level, `item_variant` batch name.
 
 ## 6. Purchase tracking and Razorpay
 
 `purchase` fires only where the API has confirmed Razorpay's record: `POST /payments/verify` returns `status: PAID`. `AUTHORIZED` (still confirming), `FAILED` and errors never fire it. `value` is the amount the API charged (`checkout.amount.amountPaise`, including any discount) converted to rupees. `transaction_id` is the API's payment id, deduplicated per browser, so a reload, retry or second tab does not double count. Order creation, signature verification, webhooks, persistence and coupons are untouched.
 
-Known gap: a student who pays and closes the tab before `/payments/verify` returns is confirmed by the webhook on the server but never reported to GA4. See section 7.
+Known gap, accepted for now by the owner (2 December 2026) provided it is documented: a student who pays and closes the tab before `/payments/verify` returns is confirmed by the webhook on the server but never reported to GA4. See section 7.
 
 ## 7. Evaluated, not implemented
 
@@ -87,7 +101,7 @@ Known gap: a student who pays and closes the tab before `/payments/verify` retur
 - Google Signals and ad personalisation are off in the tag.
 - CSP (`web/public/_headers`): `script-src` gains `https://www.googletagmanager.com`; `img-src` gains `https://*.google-analytics.com` and `https://*.googletagmanager.com`; `connect-src` gains `https://*.google-analytics.com`, `https://*.analytics.google.com` and `https://*.googletagmanager.com`. No `unsafe-eval`, no new `unsafe-inline`, no bare wildcards. A test pins this.
 - Analytics failures are swallowed; the site works with analytics blocked.
-- The privacy policy should mention Google Analytics and the cookies (owner/legal task).
+- The privacy policy page (`/privacy`) explains Google Analytics, the cookies and storage keys, and how to withdraw. It was written from what the code does and has not had legal review. The Terms (section 13) already refer to a Privacy Policy that did not exist as a page before this change.
 
 ## 9. Configuration
 
@@ -124,10 +138,13 @@ Known gap: a student who pays and closes the tab before `/payments/verify` retur
 ## 13. Known limitations
 
 - Browser-side only: ad blockers and declined consent lose events; closing the tab before verification loses a purchase (section 7).
-- One document title for all pages.
 - Consent default and wording need legal review.
-- Attribution is stored only with consent. The landing campaign is held in memory until the visitor accepts, so a reload before accepting loses it.
+- Attribution is stored only with consent. Before consent a campaign survives in-site browsing and a reload of the campaign link itself, but not a reload from another page (see section 3).
+- `begin_checkout` is not replayed if it fires before consent; a purchase is marked as seen when it is sent, so a blocker removing `gtag` mid-session loses it for good.
+- Titles are per route and subject filter, not per topic.
 
 ## 14. Next steps
 
-Owner decisions: consent default and wording; Measurement Protocol and refunds (migration for `client_id`); privacy policy text; per-page titles. Then set the Cloudflare variable and apply the GA4 admin settings above.
+Later: server-side Measurement Protocol with deduplication against the browser `purchase` (same `transaction_id`) and the visitor's consent recorded with the payment, so verified revenue is complete and refunds can be reported. The longer aim is one funnel from campaign to verified revenue (marketing, traffic, topic interest, sign-up, checkout, paid, retention), so each creator can be judged by paying students and revenue, not visits.
+
+Owner decisions: consent default and wording; Measurement Protocol and refunds (migration for `client_id`); legal review of the privacy policy and consent bar wording. Then set the Cloudflare variable and apply the GA4 admin settings above.

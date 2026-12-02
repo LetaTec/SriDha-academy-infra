@@ -3,17 +3,45 @@
 // search text and the topics a student chose, so only the campaign
 // parameters survive, and only on pages that are tracked at all.
 
+import { APP_ROUTES } from '@constants/routes';
+
 import { ATTRIBUTION_PARAMS, cleanCampaignValue } from './attribution';
 
 // Staff pages and the staff sign-in (whose address holds a one-time token)
 // are never reported, whatever the visitor's consent. Policy pages and the
-// rest of the public site are.
-const UNTRACKED_PATH_PREFIXES = ['/team', '/admin-sign-in', '/reset-password'];
+// rest of the public site are. Old links that only redirect (to the
+// homepage or the topic tests) are not pages either: reporting them would
+// count a visit twice, once under a title that does not exist.
+const UNTRACKED_PATH_PREFIXES = [
+  '/team',
+  '/admin-sign-in',
+  APP_ROUTES.RESET_PASSWORD,
+  APP_ROUTES.LOGIN,
+  APP_ROUTES.REGISTER,
+  APP_ROUTES.FORGOT_PASSWORD,
+  APP_ROUTES.MY_LEARNING,
+  APP_ROUTES.REFUNDS,
+  APP_ROUTES.MODEL_PAPER,
+];
 
-export const isTrackedPath = (pathname: string) =>
-  !UNTRACKED_PATH_PREFIXES.some(
-    prefix => pathname === prefix || pathname.startsWith(`${prefix}/`),
+// The router matches paths without regard to case and after decoding, so
+// the check does too ("/TEAM/orders" and "/%74eam" are the staff pages).
+const normalisedPath = (pathname: string) => {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    // keep the raw path
+  }
+  return path.toLowerCase();
+};
+
+export const isTrackedPath = (pathname: string) => {
+  const path = normalisedPath(pathname);
+  return !UNTRACKED_PATH_PREFIXES.some(
+    prefix => path === prefix || path.startsWith(`${prefix}/`),
   );
+};
 
 // origin + path + the valid campaign parameters, nothing else, no fragment
 export const safePageLocation = (url: URL) => {

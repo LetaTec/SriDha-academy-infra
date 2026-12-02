@@ -726,6 +726,46 @@ describe('app routing', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows the privacy policy, with a way to withdraw analytics consent on it', async () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', 'G-TJ2WX8BWE7');
+    vi.stubEnv('VITE_GA_CONSENT_MODE', 'required');
+    window.localStorage.clear();
+    try {
+      vi.mocked(getCurrentSession).mockRejectedValue(unauthenticated());
+      renderApp('/privacy');
+
+      expect(
+        await screen.findByRole(
+          'heading',
+          { level: 1, name: /privacy\s*policy/i },
+          { timeout: LAZY_PAGE_TIMEOUT_MS },
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { level: 2, name: 'Google Analytics' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', {
+          level: 2,
+          name: 'Cookies and storage used for analytics',
+        }),
+      ).toBeInTheDocument();
+      // Linked from the footer, and the choice can be asked for again here
+      const help = screen.getByRole('navigation', { name: 'Help' });
+      expect(
+        within(help).getByRole('link', { name: 'Privacy policy' }),
+      ).toHaveAttribute('href', '/privacy');
+      expect(
+        screen.getByRole('button', { name: 'Analytics choices' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('region', { name: 'Analytics choice' }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps orders and payments for the team', async () => {
     // Signed out: the team's emailed-link sign-in, never a student one
     vi.mocked(getCurrentSession).mockRejectedValue(unauthenticated());

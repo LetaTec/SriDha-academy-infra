@@ -206,6 +206,7 @@ export const attributionParams = (now: number = Date.now()) => {
     if (touch.medium) params[`${prefix}_medium`] = touch.medium;
     if (touch.campaign) params[`${prefix}_campaign`] = touch.campaign;
     if (touch.content) params[`${prefix}_content`] = touch.content;
+    if (touch.term) params[`${prefix}_term`] = touch.term;
   };
   add('first_touch', first);
   add('last_touch', last);

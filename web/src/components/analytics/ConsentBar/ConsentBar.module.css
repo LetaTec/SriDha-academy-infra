@@ -25,6 +25,12 @@
   margin: 0;
 }
 
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: var(--space-0-5);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

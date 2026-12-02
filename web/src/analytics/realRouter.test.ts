@@ -84,6 +84,26 @@ describe('page views with the real router', () => {
     expect(JSON.stringify(window.dataLayer)).not.toContain('ONE-TIME-SECRET');
   });
 
+  it('counts an old redirect-only link once: the page it lands on, not the old path', async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ['/login'] });
+    stop = initAnalytics(router);
+    expect(pages()).toHaveLength(0);
+
+    // What <Navigate replace> does
+    await router.navigate('/', { replace: true });
+    expect(pages().map(page => page.page_path)).toEqual(['/']);
+  });
+
+  it('does not report staff paths written in another case', async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ['/'] });
+    stop = initAnalytics(router);
+    await router.navigate('/TEAM/orders');
+    await router.navigate('/Admin-Sign-In?token=ONE-TIME-SECRET');
+
+    expect(pages().map(page => page.page_path)).toEqual(['/']);
+    expect(JSON.stringify(window.dataLayer)).not.toContain('ONE-TIME-SECRET');
+  });
+
   it('stops reporting navigation once stopped', async () => {
     const router = createMemoryRouter(routes, { initialEntries: ['/'] });
     stop = initAnalytics(router);

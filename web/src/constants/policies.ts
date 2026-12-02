@@ -6,6 +6,7 @@ import { APP_ROUTES } from './routes';
 export const POLICY = {
   terms: 'terms',
   contact: 'contact',
+  privacy: 'privacy',
 } as const;
 
 export type PolicyKey = (typeof POLICY)[keyof typeof POLICY];
@@ -221,6 +222,72 @@ export const POLICY_CONTENT: Record<PolicyKey, PolicyContent> = {
       },
     ],
   },
+  // Written from what the website and API actually do. It describes analytics
+  // in detail; the rest of the policy needs the owner's legal review.
+  privacy: {
+    eyebrow: 'SriDha Academy / Privacy',
+    title: 'Privacy',
+    titleEmphasis: 'policy.',
+    updated: 'Last updated 2 December 2026',
+    intro:
+      'What SriDha Academy collects, why, and the choices you have, including how Google Analytics is used on this website.',
+    sections: [
+      {
+        heading: 'What we collect',
+        paragraphs: [
+          'When you create an account we ask for your full name, email address, mobile number, state, city, PIN code and a password. Your password is stored only in a scrambled (hashed) form that we cannot read back.',
+          'When you reserve a seat or pay, we use the details you gave to confirm your seat. Payments are taken by Razorpay on its own page; we never see or store your card, UPI or bank details.',
+          'To keep you signed in, the site sets a sign-in cookie. It is needed for the site to work and is not used for analytics.',
+        ],
+      },
+      {
+        heading: 'Why we use it',
+        items: [
+          'To create and secure your account and sign you in',
+          'To confirm your seat, take payment and answer questions about them',
+          'To send the emails that belong to your account, such as sign-up and password codes',
+          'To keep the website working and fix technical errors',
+        ],
+      },
+      {
+        heading: 'Google Analytics',
+        paragraphs: [
+          'With your permission, we use Google Analytics to count visits and to see which links bring students to SriDha Academy, for example a link from an Instagram creator. This helps us understand which pages and topics are useful. Nothing is loaded from Google and no analytics cookie is set until you choose Accept analytics.',
+          'If you accept, we send Google the pages you view, the topics you look at, and the steps of sign-up and checkout (that an account was created, that you signed in, that a payment was completed, its amount and its payment reference). We also send the campaign details from the link you arrived through, such as the source and campaign name.',
+          'We never send your name, email address, phone number, password, sign-in codes or tokens, or any card, UPI or bank details to Google Analytics. Pages that contain one-time sign-in links are never reported.',
+          'We have turned off Google signals and ad personalisation. We do not use Analytics for advertising. Google acts as our service provider and may process this data on servers outside India. How long Google keeps Analytics data is set in our Analytics account.',
+        ],
+      },
+      {
+        heading: 'Cookies and storage used for analytics',
+        paragraphs: [
+          'Only after you accept, Google Analytics sets the cookies _ga and _ga_TJ2WX8BWE7 in your browser to tell visits apart. Your browser also keeps three entries of ours in local storage:',
+        ],
+        items: [
+          'sridha.analytics.consent: your choice, so we do not ask again on every visit',
+          'sridha.attribution.v1: the campaign that brought you here, kept for up to 90 days (first visit) and 30 days (most recent), only if you accepted',
+          'sridha.analytics.purchases: payment references already reported, so a payment is never counted twice',
+        ],
+        after: [
+          "Before you choose, the campaign in the link you opened is held only in your browser tab's memory. It is not written to cookies or storage, and it is gone when the page is reloaded away from that link or the tab is closed.",
+        ],
+      },
+      {
+        heading: 'Your choices',
+        paragraphs: [
+          'You can use SriDha Academy without accepting analytics. You can change your mind at any time with Analytics choices at the foot of every page. Choosing No thanks stops analytics immediately, deletes the Google Analytics cookies we can reach, and removes the stored campaign and payment references.',
+          'Your browser settings can also block or delete cookies and local storage. To ask about your data, or to ask us to correct or delete it, write to us:',
+          SUPPORT_EMAIL,
+        ],
+      },
+      {
+        heading: 'Changes to this policy',
+        paragraphs: [
+          'We will update this page when what we collect or how we use it changes, and show the date it was last updated.',
+        ],
+      },
+    ],
+  },
   contact: {
     eyebrow: 'SriDha Academy / Contact',
     title: 'Contact',
@@ -255,6 +322,7 @@ export const POLICY_CONTENT: Record<PolicyKey, PolicyContent> = {
 export const POLICY_ROUTE: Record<PolicyKey, string> = {
   terms: APP_ROUTES.TERMS,
   contact: APP_ROUTES.CONTACT,
+  privacy: APP_ROUTES.PRIVACY,
 };
 
 // Links to these pages, for the footers
@@ -263,4 +331,5 @@ export const POLICY_LINKS_TITLE = 'Help';
 export const POLICY_LINKS = [
   { label: 'Contact us', to: APP_ROUTES.CONTACT },
   { label: 'Terms and conditions', to: APP_ROUTES.TERMS },
+  { label: 'Privacy policy', to: APP_ROUTES.PRIVACY },
 ] as const;

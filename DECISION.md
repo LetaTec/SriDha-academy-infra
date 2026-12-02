@@ -1921,3 +1921,34 @@ Smallest change that gives trustworthy campaign and conversion numbers without t
 ### 5. Consequences / Trade-offs
 
 Browser-side purchases miss webhook-only payments and refunds; Measurement Protocol is the documented follow-up and needs an owner decision. Consent default and privacy-policy wording need legal review. GA4 admin settings (history page views off, custom dimensions) are manual. See `docs/analytics/GA4_IMPLEMENTATION.md`.
+
+## DEC-043: GA4 Review Changes (Login Semantics, Titles, Privacy Policy)
+
+- **Decision ID**: `DEC-043`
+- **Date**: `2026-12-02`
+- **Decision Title**: Keep login honest, give every page a title, publish a privacy policy
+- **Status**: Implemented & Locally Verified (not deployed; the privacy policy needs legal review before production)
+
+### 1. Context / Problem
+
+The owner's review of DEC-042 asked for: a password reset not to count as a login; the campaign to survive a reload before consent if that is possible without storage; meaningful page titles; a privacy policy covering Google Analytics with a way to withdraw; and the browser-side purchase limitation to stay documented.
+
+### 2. Decision(s)
+
+- `login` fires only after a successful sign-in. A password reset sends the custom event `password_reset_completed` instead.
+- Before consent the campaign stays in memory only (no cookie, `localStorage` or `sessionStorage`). A reload of the campaign link itself recovers it, because the address still carries it; a reload from another page cannot, and that is accepted rather than storing before consent.
+- Every route has a title `SriDha Academy | <page>`, a subject filter naming the subject, from one pure function used for both `document.title` and the `page_view` title.
+- A `/privacy` page (written from what the code does) explains Google Analytics, cookies and the three storage keys, and how to withdraw. The consent bar and an "Analytics choices" footer control now also exist on the policy pages (`AuthShell`), where they were missing, so consent can be given and withdrawn there.
+- Browser-side purchase tracking misses a payment whose verification never reaches the browser; accepted and documented, with server-side Measurement Protocol as the later fix.
+
+### 3. Alternatives Considered
+
+`sessionStorage` for the pre-consent campaign (storage before consent); counting a reset as a login (inflates logins); a full legal privacy policy drafted by the team (needs counsel).
+
+### 4. Reason
+
+Honest numbers, no storage before consent, and a withdrawal route on every page including the policy page that explains it.
+
+### 5. Consequences / Trade-offs
+
+Production needs legal review of `/privacy` and the bar wording. The Terms already referred to a Privacy Policy that did not exist as a page. The home title is now "SriDha Academy | Home" once the app runs; the tagline stays in `index.html` for crawlers. See `docs/analytics/GA4_IMPLEMENTATION.md`.

@@ -183,6 +183,80 @@ describe('start-up and consent', () => {
     stop?.();
   });
 
+  it('holds the campaign in memory only before consent: no cookie, no stored copy', () => {
+    configure();
+    arriveAt(RASHI_CAMPAIGN);
+    const { router, go } = fakeRouter(RASHI_CAMPAIGN);
+    const stop = begin(router);
+    go('/topics');
+    go('/checkout');
+
+    expect(getAttribution().last?.campaign).toBe('rashi_tyagi_dec2026');
+    expect(document.cookie).toBe('');
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    expect(gtagScripts()).toHaveLength(0);
+    stop?.();
+  });
+
+  it('keeps the campaign through in-site navigation until the visitor accepts', () => {
+    configure();
+    arriveAt(RASHI_CAMPAIGN);
+    const { router, go } = fakeRouter(RASHI_CAMPAIGN);
+    const stop = begin(router);
+    go('/topics');
+    go('/about');
+
+    writeConsent('granted');
+    const stored = JSON.parse(
+      window.localStorage.getItem(ATTRIBUTION_STORAGE_KEY) ?? 'null',
+    );
+    expect(stored.first.campaign).toBe('rashi_tyagi_dec2026');
+    expect(stored.last.content).toBe('reel_story_dm');
+    stop?.();
+  });
+
+  it('recovers the campaign when the visitor reloads the campaign link before accepting', () => {
+    configure();
+    arriveAt(RASHI_CAMPAIGN);
+    let session = fakeRouter(RASHI_CAMPAIGN);
+    const stopBefore = begin(session.router);
+    stopBefore?.();
+
+    // A reload: memory is gone, the address still carries the campaign
+    resetLandingForTests();
+    arriveAt(RASHI_CAMPAIGN);
+    session = fakeRouter(RASHI_CAMPAIGN);
+    const stop = begin(session.router);
+
+    expect(window.localStorage.length).toBe(0);
+    writeConsent('granted');
+    expect(eventsNamed('page_view')).toHaveLength(1);
+    expect(
+      JSON.parse(window.localStorage.getItem(ATTRIBUTION_STORAGE_KEY) ?? '{}')
+        .first.campaign,
+    ).toBe('rashi_tyagi_dec2026');
+    stop?.();
+  });
+
+  it('cannot recover a campaign after a reload on another page, which is not stored without consent', () => {
+    configure();
+    arriveAt(RASHI_CAMPAIGN);
+    const first = fakeRouter(RASHI_CAMPAIGN);
+    const stopBefore = begin(first.router);
+    first.go('/topics');
+    stopBefore?.();
+
+    resetLandingForTests();
+    arriveAt('/topics');
+    const second = fakeRouter('/topics');
+    const stop = begin(second.router);
+    writeConsent('granted');
+
+    expect(window.localStorage.getItem(ATTRIBUTION_STORAGE_KEY)).toBeNull();
+    stop?.();
+  });
+
   it('treats "No thanks" like no choice: nothing loads', () => {
     configure();
     const { router } = fakeRouter('/');
@@ -312,7 +386,7 @@ describe('page views', () => {
         window.location.origin,
       ),
       page_path: '/',
-      page_title: document.title,
+      page_title: 'SriDha Academy | Home',
     });
     stop?.();
   });
@@ -428,6 +502,21 @@ describe('page address cleaning', () => {
       '/team/orders',
       '/admin-sign-in',
       '/reset-password',
+    ]) {
+      expect(isTrackedPath(path), path).toBe(false);
+    }
+    // The router ignores case and decodes the path, so the check does too
+    for (const path of ['/TEAM/orders', '/Admin-Sign-In', '/%74eam/orders']) {
+      expect(isTrackedPath(path), path).toBe(false);
+    }
+    // Old links that only redirect are not pages
+    for (const path of [
+      '/login',
+      '/register',
+      '/forgot-password',
+      '/my-learning',
+      '/refund-policy',
+      '/model-paper',
     ]) {
       expect(isTrackedPath(path), path).toBe(false);
     }
@@ -605,6 +694,17 @@ describe('attribution', () => {
     expect(getAttribution(t0)).toEqual({ first: null, last: null });
   });
 
+  it('sends utm_term with both touches when the link had one', () => {
+    captureLanding(
+      new URL('https://x.test/?utm_source=instagram&utm_term=topic+tests'),
+      t0,
+    );
+    expect(attributionParams(t0)).toMatchObject({
+      first_touch_term: 'topic tests',
+      last_touch_term: 'topic tests',
+    });
+  });
+
   it('is flattened into plain event parameters for both touches', () => {
     captureLanding(new URL(RASHI_CAMPAIGN), t0);
     expect(attributionParams(t0)).toEqual({
@@ -627,6 +727,42 @@ describe('attribution', () => {
     clearAttribution();
     expect(window.localStorage.getItem(ATTRIBUTION_STORAGE_KEY)).toBeNull();
     expect(attributionParams(t0)).toEqual({});
+  });
+});
+
+describe('consent in other tabs', () => {
+  it('stops this tab when consent is withdrawn in another tab', () => {
+    configure();
+    const { router } = fakeRouter('/');
+    const stop = begin(router);
+    writeConsent('granted');
+    expect(gtagScripts()).toHaveLength(1);
+
+    // Another tab withdrew: only the storage changed here
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, 'denied');
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: CONSENT_STORAGE_KEY }),
+    );
+
+    expect(window[`ga-disable-${MEASUREMENT_ID}`]).toBe(true);
+    const sent = dataLayer().length;
+    trackLogin('password');
+    expect(dataLayer().length).toBe(sent);
+    stop?.();
+  });
+
+  it('starts this tab when consent is given in another tab', () => {
+    configure();
+    const { router } = fakeRouter('/');
+    const stop = begin(router);
+    expect(gtagScripts()).toHaveLength(0);
+
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, 'granted');
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: CONSENT_STORAGE_KEY }),
+    );
+    expect(gtagScripts()).toHaveLength(1);
+    stop?.();
   });
 });
 

@@ -33,6 +33,18 @@
   color: var(--color-text-primary);
 }
 
+.control {
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: var(--space-0-5);
+  transition: color var(--transition-fast);
+}
+
+.control:hover {
+  color: var(--color-text-primary);
+}
+
 .bottom {
   display: flex;
   justify-content: space-between;

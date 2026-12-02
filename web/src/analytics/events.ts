@@ -140,8 +140,15 @@ export const trackViewItem = (item: AnalyticsItem) =>
 export const trackSignUp = (method: string) =>
   sendEvent('sign_up', { method, ...attributionParams() });
 
+// A sign-in with an existing password. Only this is a login: session
+// restore and a password reset are not, so login counts stay honest.
 export const trackLogin = (method: string) =>
   sendEvent('login', { method, ...attributionParams() });
+
+// A forgotten password was replaced. The reset also signs the student in,
+// but that is reported as this event alone, never as a login.
+export const trackPasswordReset = () =>
+  sendEvent('password_reset_completed', { ...attributionParams() });
 
 // ---------------------------------------------------------------------
 // Checkout

@@ -22,6 +22,7 @@ export {
   trackAddPaymentInfo,
   trackBeginCheckout,
   trackLogin,
+  trackPasswordReset,
   trackPurchase,
   trackSelectItem,
   trackSignUp,

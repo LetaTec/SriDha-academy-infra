@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import cx from 'classnames/bind';
 
 import { writeConsent } from '@/analytics';
@@ -5,6 +6,7 @@ import { Button } from '@components/ui/Button/Button';
 import { Container } from '@components/ui/Container/Container';
 import { Text } from '@components/ui/Text/Text';
 import { ANALYTICS_TEXT } from '@constants/analytics';
+import { APP_ROUTES } from '@constants/routes';
 
 import styles from './ConsentBar.module.css';
 import { useConsentBarVisible } from './useAnalyticsChoice';
@@ -21,7 +23,10 @@ export const ConsentBar = () => {
     <section className={cn('bar')} aria-label={ANALYTICS_TEXT.regionLabel}>
       <Container className={cn('content')}>
         <Text as="p" variant="small" className={cn('message')}>
-          {ANALYTICS_TEXT.message}
+          {ANALYTICS_TEXT.message}.{' '}
+          <Link to={APP_ROUTES.PRIVACY} className={cn('link')}>
+            {ANALYTICS_TEXT.privacyLink}
+          </Link>
         </Text>
         <div className={cn('actions')}>
           <Button variant="primary" onClick={() => writeConsent('granted')}>

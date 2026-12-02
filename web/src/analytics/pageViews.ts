@@ -3,6 +3,8 @@
 // Changes to the query string alone (the topic dialog opening, a search
 // filter, a batch being chosen) are the same page and send nothing.
 
+import { pageTitleFor } from '@utils/pageTitle';
+
 import { isTrackedPath, safePageLocation, safeReferrer } from './sanitize';
 
 export type RouterLike = {
@@ -42,7 +44,7 @@ export const startPageViews = (router: RouterLike, send: PageViewSender) => {
     send({
       location,
       path: pathname,
-      title: document.title,
+      title: pageTitleFor(pathname, search),
       referrer: isFirst ? safeReferrer(document.referrer) : previousLocation,
     });
     isFirst = false;

@@ -1,6 +1,7 @@
 import { Link, Outlet } from 'react-router-dom';
 import cx from 'classnames/bind';
 
+import { ConsentBar } from '@components/analytics/ConsentBar/ConsentBar';
 import { BrandLogo } from '@components/brand/BrandLogo/BrandLogo';
 import { Container } from '@components/ui/Container/Container';
 import { HEADER_TEXT } from '@constants/home';
@@ -29,6 +30,7 @@ export const AuthShell = () => {
         <Outlet />
       </main>
       <AuthFooter />
+      <ConsentBar />
     </div>
   );
 };

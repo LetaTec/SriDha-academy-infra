@@ -16,7 +16,9 @@ import { AuthProvider } from '@context/AuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import {
   confirmSignUp,
+  confirmPasswordReset,
   getCurrentSession,
+  requestPasswordReset,
   requestSignUp,
   signInStudent,
 } from '@services/auth/api';
@@ -179,6 +181,51 @@ describe('sign-up and login analytics', () => {
     await press(dialog, 'Sign in');
 
     expect(await screen.findByText(/incorrect/i)).toBeInTheDocument();
+    expect(eventsNamed('login')).toHaveLength(0);
+  });
+
+  it('reports a password reset as its own event and never as a login', async () => {
+    vi.mocked(requestPasswordReset).mockResolvedValue(undefined);
+    vi.mocked(confirmPasswordReset).mockResolvedValue(student);
+    const dialog = renderDialog();
+
+    await press(dialog, 'Sign in');
+    await press(dialog, 'Forgot password?');
+    type(within(dialog).getByLabelText('Email ID'), 'meera.iyer@example.com');
+    await press(dialog, 'Email me a code');
+    // The code has been asked for, not used: nothing reported yet
+    expect(eventsNamed('password_reset_completed')).toHaveLength(0);
+
+    type(within(dialog).getByLabelText('6-digit code'), '042917');
+    type(within(dialog).getByLabelText('New password'), 'new-horse-battery-2');
+    await press(dialog, 'Set password and sign in');
+
+    expect(eventsNamed('password_reset_completed')).toHaveLength(1);
+    expect(eventsNamed('login')).toHaveLength(0);
+    expect(eventsNamed('sign_up')).toHaveLength(0);
+    const everything = JSON.stringify(entries());
+    for (const personal of ['meera.iyer', '042917', 'new-horse', 'user_1']) {
+      expect(everything, personal).not.toContain(personal);
+    }
+  });
+
+  it('reports no password reset when the code is wrong', async () => {
+    vi.mocked(requestPasswordReset).mockResolvedValue(undefined);
+    vi.mocked(confirmPasswordReset).mockRejectedValue(
+      rejected(400, 'RESET_CODE_INVALID', 'That code is not right'),
+    );
+    const dialog = renderDialog();
+
+    await press(dialog, 'Sign in');
+    await press(dialog, 'Forgot password?');
+    type(within(dialog).getByLabelText('Email ID'), 'meera.iyer@example.com');
+    await press(dialog, 'Email me a code');
+    type(within(dialog).getByLabelText('6-digit code'), '000000');
+    type(within(dialog).getByLabelText('New password'), 'new-horse-battery-2');
+    await press(dialog, 'Set password and sign in');
+
+    expect(await screen.findByText(/not right/i)).toBeInTheDocument();
+    expect(eventsNamed('password_reset_completed')).toHaveLength(0);
     expect(eventsNamed('login')).toHaveLength(0);
   });
 
