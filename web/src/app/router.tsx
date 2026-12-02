@@ -61,6 +61,10 @@ export const routes: RouteObject[] = [
             path: APP_ROUTES.CONTACT,
             element: <PolicyPage policy={POLICY.contact} />,
           },
+          {
+            path: APP_ROUTES.PRIVACY,
+            element: <PolicyPage policy={POLICY.privacy} />,
+          },
         ],
       },
     ],

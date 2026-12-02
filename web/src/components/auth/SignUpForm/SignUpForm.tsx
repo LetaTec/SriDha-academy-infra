@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 
+import { trackSignUp } from '@/analytics';
 import { PasswordField } from '@components/auth/PasswordField/PasswordField';
 import { Button } from '@components/ui/Button/Button';
 import {
@@ -188,7 +189,11 @@ const CodeStep = ({
   const onSubmit = handleSubmit(async ({ code }) => {
     clearFormError();
     try {
-      onSignedUp(await confirmSignUp({ email, code, password }));
+      const user = await confirmSignUp({ email, code, password });
+      // The account exists: only now is it a sign-up (nothing about the
+      // student is sent)
+      trackSignUp('email_code');
+      onSignedUp(user);
     } catch (error) {
       handleApiError(error);
     }

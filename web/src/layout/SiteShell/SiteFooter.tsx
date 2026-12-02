@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import cx from 'classnames/bind';
 
+import { AnalyticsChoicesControl } from '@components/analytics/AnalyticsChoicesControl/AnalyticsChoicesControl';
 import { BrandLogo } from '@components/brand/BrandLogo/BrandLogo';
 import { Container } from '@components/ui/Container/Container';
 import { Text } from '@components/ui/Text/Text';
@@ -47,6 +48,8 @@ export const SiteFooter = () => {
 
         <div className={cn('bottom')}>
           <span>{BRAND.copyright}</span>
+          {/* Taking a choice back is as easy as making it */}
+          <AnalyticsChoicesControl className={cn('control')} />
           <span>{BRAND.footerNote}</span>
         </div>
       </Container>

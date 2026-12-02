@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom';
 import cx from 'classnames/bind';
 
+import { ConsentBar } from '@components/analytics/ConsentBar/ConsentBar';
 import { ScrollProgress } from '@components/ui/ScrollProgress/ScrollProgress';
 import { HEADER_TEXT } from '@constants/home';
 import { useScrollToHash } from '@hooks/useScrollToHash';
@@ -27,6 +28,7 @@ export const SiteShell = () => {
         <Outlet />
       </main>
       <SiteFooter />
+      <ConsentBar />
     </>
   );
 };

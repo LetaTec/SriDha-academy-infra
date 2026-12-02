@@ -4,12 +4,14 @@ import { RouterProvider } from 'react-router-dom';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { z } from 'zod';
 
+import { initAnalytics } from '@/analytics';
 import { AuthProvider } from '@context/AuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import '@styles/tokens.css';
 import '@styles/reset.css';
 import '@styles/typography.css';
 
+import { startDocumentTitles } from './app/documentTitle';
 import { redirectToCanonicalHost } from './app/canonicalHost';
 import { initErrorReporting } from './app/errorReporting';
 import { preloadPriceFonts } from './app/preloadPriceFonts';
@@ -38,6 +40,10 @@ if (!rootElement) {
 
 if (!redirectToCanonicalHost()) {
   initErrorReporting();
+  startDocumentTitles(router);
+  // Google Analytics: does nothing without a Measurement ID, and nothing
+  // until the visitor accepts when consent is required
+  initAnalytics(router);
   preloadPriceFonts();
 
   ReactDOM.createRoot(rootElement).render(

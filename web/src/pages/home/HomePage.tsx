@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { itemFromTopicContext, trackViewItem } from '@/analytics';
 import { ClosingCta } from '@components/brand/ClosingCta/ClosingCta';
 import { CTA_TEXT } from '@constants/home';
 import { APP_ROUTES } from '@constants/routes';
@@ -35,6 +37,12 @@ const HomePage = () => {
     batchContext.topic.id === topicContext.topic.id
       ? batchContext
       : null;
+  // A topic opened in the dialog is a view of that topic, once per topic
+  const openTopicId = topicContext?.topic.id ?? null;
+  useEffect(() => {
+    if (topicContext) trackViewItem(itemFromTopicContext(topicContext));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by topic id only
+  }, [openTopicId]);
   const hasUnknownBatch =
     !catalogue.isLoading && Boolean(batchId) && selection === null;
 
