@@ -35,6 +35,10 @@ vi.mock('@services/catalogue/api', () => ({
   getCatalogue: vi.fn(),
   getTopicTests: vi.fn(),
 }));
+// No paper is written for this week, so papers come from the website's banks
+vi.mock('@services/assessment/api', () => ({
+  getWeekPaper: vi.fn().mockRejectedValue(new Error('PAPER_WEEK_NOT_READY')),
+}));
 vi.mock('@services/auth/api', () => ({
   getCurrentSession: vi.fn(),
   logoutStudent: vi.fn(),

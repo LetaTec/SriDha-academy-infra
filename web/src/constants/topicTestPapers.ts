@@ -4,6 +4,8 @@ import { CLASS_8_SCIENCE_TOPIC_TEST_ROWS } from './class8ScienceTopicTests';
 import { CLASS_10_SCIENCE_TOPIC_TEST_ROWS } from './class10ScienceTopicTests';
 import { type PaperRow, toPaper } from './paperRows';
 import { TOPIC_TEST_EXPLANATIONS } from './topicTestExplanations';
+import { TOPIC_TEST_WEEK_100_ROWS } from './topicTestsWeek100';
+import { TOPIC_TEST_WEEK_100_EXPLANATIONS } from './topicTestsWeek100Explanations';
 
 // Topic-wise test papers: 50 hard questions on one topic, keyed by the
 // test's id (api/src/db/topicTests.ts, which gives the test's name and
@@ -2225,3 +2227,34 @@ export const TOPIC_TEST_BANK: Readonly<
 // The topic's paper, or null when it is not written yet
 export const findTopicTest = (topicId: string) =>
   Object.hasOwn(TOPIC_TEST_BANK, topicId) ? TOPIC_TEST_BANK[topicId] : null;
+
+// Papers written for one paper week (weeks start each Wednesday, India
+// time): a whole new paper for each test, none of whose questions an
+// earlier paper of the test has used. Paper week → test id → paper.
+const WEEKLY_TOPIC_TEST_ROWS: Readonly<
+  Record<number, Readonly<Record<string, readonly PaperRow[]>>>
+> = {
+  100: TOPIC_TEST_WEEK_100_ROWS,
+};
+const WEEKLY_TOPIC_TEST_EXPLANATIONS: Readonly<
+  Record<number, Readonly<Record<string, readonly string[]>>>
+> = {
+  100: TOPIC_TEST_WEEK_100_EXPLANATIONS,
+};
+
+// The paper written for a test for one week, or null when that week has
+// none (the test's own bank is used instead)
+export const findTopicTestForWeek = (
+  topicId: string,
+  week: number,
+): readonly SampleTestQuestion[] | null => {
+  const rows = Object.hasOwn(WEEKLY_TOPIC_TEST_ROWS, week)
+    ? WEEKLY_TOPIC_TEST_ROWS[week]
+    : null;
+  if (!rows || !Object.hasOwn(rows, topicId)) return null;
+  return toPaper(
+    `${topicId}-week-${week}`,
+    rows[topicId],
+    WEEKLY_TOPIC_TEST_EXPLANATIONS[week]?.[topicId],
+  );
+};

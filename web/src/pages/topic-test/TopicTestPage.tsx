@@ -35,6 +35,7 @@ import {
   type TestAttempt,
 } from '@services/payments';
 import { formatPrice } from '@utils/currency';
+import { paperWeekOf } from '@utils/paperWeek';
 
 import styles from './TopicTestPage.module.css';
 
@@ -53,8 +54,10 @@ const BackLink = () => (
 const sessionKey = (topicId: string, attemptId: string) =>
   `topic:${topicId}:${attemptId}`;
 
-// The attempt's questions, once they have downloaded. Its clock runs to the
-// end the server set when the attempt started.
+// The attempt's questions, once they have downloaded: the paper of the
+// week the attempt started in (papers change every Wednesday), so it never
+// changes during an attempt. Its clock runs to the end the server set when
+// the attempt started.
 const TopicPaperQuestions = ({
   topicId,
   attempt,
@@ -72,7 +75,13 @@ const TopicPaperQuestions = ({
   onFinish: () => void;
 }) => (
   <PaperAnswers
-    questions={useTopicPaper(topicId)}
+    questions={useTopicPaper(
+      topicId,
+      questionCount,
+      paperWeekOf(
+        attempt.startedAt ? Date.parse(attempt.startedAt) : Date.now(),
+      ),
+    )}
     questionCount={questionCount}
     durationSeconds={TOPIC_TEST_DURATION_SECONDS}
     instruction={TEXT.instruction}

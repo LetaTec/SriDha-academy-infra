@@ -21,6 +21,7 @@ import { createEnquiriesRouter } from '../modules/enquiries/enquiries.routes.js'
 import { createEnrolmentsRouter } from '../modules/enrolments/enrolments.routes.js';
 import { createTestAttemptsRouter } from '../modules/test-attempts/testAttempts.routes.js';
 import { createTopicTestsRouter } from '../modules/topic-tests/topicTests.routes.js';
+import { createPapersRouter } from '../modules/papers/papers.routes.js';
 import {
   createPaymentsRouter,
   createPreRegistrationsRouter,
@@ -334,6 +335,7 @@ export const createApp = (context: AppContext) => {
   api.use('/pre-registrations', createPreRegistrationsRouter(context));
   api.use('/test-attempts', createTestAttemptsRouter(context));
   api.use('/topic-tests', createTopicTestsRouter());
+  api.use('/papers', createPapersRouter(context));
   api.use('/admin', createAdminRouter(context));
   api.use('/finance', createFinanceRouter(context));
   api.use('/enquiries', createEnquiriesRouter(context));

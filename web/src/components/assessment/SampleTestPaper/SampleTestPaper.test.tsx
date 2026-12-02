@@ -6,19 +6,26 @@ import {
   screen,
   within,
 } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
 
+import { createQueryClient } from '@/app/queryClient';
 import {
   SAMPLE_TEST_DURATION_SECONDS,
   SAMPLE_TEST_QUESTION_COUNT,
   SAMPLE_TEST_TRACKS,
   type SampleTestQuestion,
 } from '@constants/assessment';
-import { findSamplePaper } from '@constants/sampleTestPapers';
+import {
+  findSamplePaper,
+  findSamplePaperForWeek,
+} from '@constants/sampleTestPapers';
+import { paperForWeek, paperWeekOf } from '@utils/paperWeek';
 import { AuthProvider } from '@context/AuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import { readActivePaper, saveActivePaper } from '@hooks/useActivePaper';
 import { loadSamplePapers } from '@hooks/useQuestionBanks';
+import { getWeekPaper } from '@services/assessment/api';
 import {
   confirmSignUp,
   getCurrentSession,
@@ -27,6 +34,10 @@ import {
 
 import { SampleTestPaper } from './SampleTestPaper';
 
+// No paper is written for this week, so papers come from the website's banks
+vi.mock('@services/assessment/api', () => ({
+  getWeekPaper: vi.fn().mockRejectedValue(new Error('PAPER_WEEK_NOT_READY')),
+}));
 vi.mock('@services/auth/api', () => ({
   getCurrentSession: vi.fn(),
   logoutStudent: vi.fn(),
@@ -63,18 +74,27 @@ const renderPaper = async ({ signedIn = true } = {}) => {
   // (their own download) are in
   await act(async () => {
     render(
-      <ToastProvider>
-        <AuthProvider>
-          <SampleTestPaper />
-        </AuthProvider>
-      </ToastProvider>,
+      <QueryClientProvider client={createQueryClient()}>
+        <ToastProvider>
+          <AuthProvider>
+            <SampleTestPaper />
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
     );
   });
   await screen.findAllByRole('radiogroup');
 };
 
+// This week's paper for a class or exam's subject, as students see it
 const trackPaper = (trackKey: string, subjectKey: string) =>
-  findSamplePaper(trackKey, subjectKey)!;
+  paperForWeek(
+    findSamplePaperForWeek(trackKey, subjectKey, paperWeekOf(Date.now())) ??
+      findSamplePaper(trackKey, subjectKey)!,
+    `sample:${trackKey}:${subjectKey}`,
+    SAMPLE_TEST_QUESTION_COUNT,
+    paperWeekOf(Date.now()),
+  );
 
 // The paper opens on Class 11 Accountancy
 const CLASS_11_ACCOUNTANCY = trackPaper('class11', 'accountancy');
@@ -166,8 +186,9 @@ describe('SampleTestPaper', () => {
     expect(
       within(subjects).getByRole('button', { name: 'Physics' }),
     ).toHaveAttribute('aria-pressed', 'true');
+    // Each paper is asked of the API first (not written here)
     expect(
-      screen.getByRole('radiogroup', {
+      await screen.findByRole('radiogroup', {
         name: trackPaper('jee', 'physics')[0].prompt,
       }),
     ).toBeInTheDocument();
@@ -176,8 +197,9 @@ describe('SampleTestPaper', () => {
     fireEvent.click(
       within(subjects).getByRole('button', { name: 'Mathematics' }),
     );
+    // Each paper is asked of the API first (not written here)
     expect(
-      screen.getByRole('radiogroup', {
+      await screen.findByRole('radiogroup', {
         name: trackPaper('jee', 'mathematics')[0].prompt,
       }),
     ).toBeInTheDocument();
@@ -207,6 +229,38 @@ describe('SampleTestPaper', () => {
     expect(within(result).getByText('Congratulations!')).toBeInTheDocument();
     expect(within(result).getByText('Score 20 / 20')).toBeInTheDocument();
     expect(screen.getAllByText('Correct')).toHaveLength(20);
+  });
+
+  it("shows this week's questions from the API when they are written", async () => {
+    const written: SampleTestQuestion[] = Array.from(
+      { length: SAMPLE_TEST_QUESTION_COUNT },
+      (_, index) => ({
+        id: `w100-${index + 1}`,
+        prompt: `Written this week, question ${index + 1}`,
+        options: [
+          { key: 'a', label: `Wrong ${index + 1}a` },
+          { key: 'b', label: `Right ${index + 1}` },
+          { key: 'c', label: `Wrong ${index + 1}c` },
+          { key: 'd', label: `Wrong ${index + 1}d` },
+        ],
+        answer: 'b',
+        explanation: 'Because it is',
+      }),
+    );
+    vi.mocked(getWeekPaper).mockResolvedValueOnce(written);
+    await renderPaper();
+
+    expect(getWeekPaper).toHaveBeenCalledWith(
+      'sample:class11:accountancy',
+      paperWeekOf(Date.now()),
+    );
+    written.forEach((question, index) =>
+      answerQuestion(written, index, question.answer),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Submit answers' }));
+    expect(
+      within(paperResult()).getByText('Score 20 / 20'),
+    ).toBeInTheDocument();
   });
 
   it('shows the right answer for wrong and unanswered questions, then resets', async () => {

@@ -76,6 +76,10 @@ const envSchema = z.object({
   // GST tax invoices. Off unless exactly "true". Even when on, nothing is
   // issued until an approved tax configuration is recorded in the database
   // (tax_configuration_approvals) and the payment collected the quoted GST.
+  // Claude API key for the weekly paper job, which writes every paper's new
+  // questions each week. Without it no new questions are written and the
+  // website keeps showing papers from its own question banks.
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
   INVOICING_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -111,6 +115,7 @@ export type AppConfig = {
   razorpayWebhookSecret: string | null;
   sentryDsn: string | null;
   invoicingEnabled: boolean;
+  anthropicApiKey: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -385,6 +390,7 @@ export const loadConfig = (
     razorpayWebhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? null,
     sentryDsn: env.SENTRY_DSN ?? null,
     invoicingEnabled: env.INVOICING_ENABLED,
+    anthropicApiKey: env.ANTHROPIC_API_KEY ?? null,
   };
 };
 

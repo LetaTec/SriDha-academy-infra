@@ -12,6 +12,8 @@ export const QUERY_KEY = {
   myBatches: ['my-batches'],
   // One topic's attempts are ['test-attempts', topicId]
   testAttempts: ['test-attempts'],
+  // One paper's week is ['paper-weeks', paperKey, week]
+  paperWeeks: ['paper-weeks'],
 } as const;
 
 const MINUTE_MS = 60 * 1000;

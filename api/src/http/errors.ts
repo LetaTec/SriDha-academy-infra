@@ -31,6 +31,9 @@ export const ERROR_CODE = {
   testAttemptAvailable: 'TEST_ATTEMPT_AVAILABLE',
   testAttemptNotFound: 'TEST_ATTEMPT_NOT_FOUND',
   testAttemptUsed: 'TEST_ATTEMPT_USED',
+  paperNotFound: 'PAPER_NOT_FOUND',
+  // That week's paper has not begun, or has not been written yet
+  paperWeekNotReady: 'PAPER_WEEK_NOT_READY',
   taxQuoteNotFound: 'TAX_QUOTE_NOT_FOUND',
   taxQuoteExpired: 'TAX_QUOTE_EXPIRED',
   taxQuoteAlreadyUsed: 'TAX_QUOTE_ALREADY_USED',
