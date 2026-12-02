@@ -11,6 +11,8 @@ import { syncStaffRoles } from './modules/auth/roles.js';
 import { createPaymentGateway } from './modules/payments/gateway.js';
 import { startFinanceJobs } from './jobs/finance.js';
 import { startOutboxJobs } from './jobs/outbox.js';
+import { startPaperJobs } from './jobs/papers.js';
+import { createClaudeQuestionWriter } from './modules/papers/questionWriter.js';
 
 const config = loadConfigFromEnvironment();
 configureLogger({
@@ -61,6 +63,14 @@ const app = createApp({ db, config, mailer, now, paymentGateway });
 const stopCleanupJobs = startCleanupJobs({ db, now });
 const stopFinanceJobs = startFinanceJobs({ db, now, config }, paymentGateway);
 const stopOutboxJobs = startOutboxJobs({ db, mailer, now });
+// Writes every paper's questions for the coming week (needs a Claude API key)
+const stopPaperJobs = startPaperJobs({
+  db,
+  now,
+  writer: config.anthropicApiKey
+    ? createClaudeQuestionWriter(config.anthropicApiKey)
+    : null,
+});
 
 const server = app.listen(config.port, () => {
   logger.info('api.listening', {
@@ -74,6 +84,7 @@ const shutdown = () => {
   stopCleanupJobs();
   stopFinanceJobs();
   stopOutboxJobs();
+  stopPaperJobs();
   server.close(async () => {
     await db.close();
     await flushErrorReports?.();

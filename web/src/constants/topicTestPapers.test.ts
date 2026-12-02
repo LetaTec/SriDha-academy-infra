@@ -1,6 +1,11 @@
 import { TOPIC_TEST_QUESTION_COUNTS } from './assessment';
 import { TOPIC_TEST_EXPLANATIONS } from './topicTestExplanations';
-import { findTopicTest, TOPIC_TEST_BANK } from './topicTestPapers';
+import {
+  findTopicTest,
+  findTopicTestForWeek,
+  TOPIC_TEST_BANK,
+} from './topicTestPapers';
+import { TOPIC_TEST_WEEK_100_ROWS } from './topicTestsWeek100';
 
 // Every topic test has at least this many questions
 const MIN_QUESTIONS = 50;
@@ -86,5 +91,36 @@ describe('topic test papers', () => {
   it('has no paper for topics not written yet', () => {
     expect(findTopicTest('topic_biology_ecosystem_class_12')).toBeNull();
     expect(findTopicTest('constructor')).toBeNull();
+  });
+});
+
+describe('the papers written for paper week 100', () => {
+  const ids = Object.keys(TOPIC_TEST_WEEK_100_ROWS);
+
+  it('has a new paper for every topic test', () => {
+    expect(ids.sort()).toEqual(Object.keys(TOPIC_TEST_BANK).sort());
+  });
+
+  it.each(ids)(
+    '%s: 50 new questions, each with one right answer and a reason',
+    topicId => {
+      const paper = findTopicTestForWeek(topicId, 100)!;
+      expect(paper).toHaveLength(50);
+      const earlier = new Set(
+        findTopicTest(topicId)!.map(question => question.prompt),
+      );
+      paper.forEach(question => {
+        expect(earlier.has(question.prompt)).toBe(false);
+        expect(question.options.map(option => option.key)).toContain(
+          question.answer,
+        );
+        expect(question.explanation).toBeTruthy();
+      });
+      expect(new Set(paper.map(question => question.prompt)).size).toBe(50);
+    },
+  );
+
+  it('has no paper for a week nothing was written for', () => {
+    expect(findTopicTestForWeek(ids[0], 99)).toBeNull();
   });
 });

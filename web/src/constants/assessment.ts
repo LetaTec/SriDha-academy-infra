@@ -239,6 +239,7 @@ export const TOPIC_TEST_TEXT = {
     'One payment is one attempt. Leaving the page does not stop the clock',
     'The paper submits itself when the time runs out',
     'The right answers and your score show once it is marked',
+    'A new paper is set every Wednesday',
   ],
   rulesLabel: 'Before you start',
   start: 'Start the test',

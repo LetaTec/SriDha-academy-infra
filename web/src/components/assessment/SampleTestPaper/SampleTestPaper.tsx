@@ -12,13 +12,27 @@ import {
   SAMPLE_TEST_TEXT as TEXT,
 } from '@constants/assessment';
 import { toTestPaper } from '@constants/routes';
+import { readActivePaper } from '@hooks/useActivePaper';
 import { useSamplePaper } from '@hooks/useQuestionBanks';
+import { paperWeekOf } from '@utils/paperWeek';
 
 import styles from './SampleTestPaper.module.css';
 
 const cn = cx.bind(styles);
 
-// The chosen paper, with its questions once they have downloaded
+// The week a paper belongs to: the week it was started in while it is
+// still in progress (so it never changes under the student), else this week
+const weekForSession = (key: string) => {
+  const kept = readActivePaper();
+  const startedAt =
+    kept?.key === key && kept.endsAt > Date.now()
+      ? kept.endsAt - SAMPLE_TEST_DURATION_SECONDS * 1000
+      : Date.now();
+  return paperWeekOf(startedAt);
+};
+
+// The chosen paper, with its questions once they have downloaded. It is
+// this week's paper, which changes every Wednesday.
 const SamplePaperQuestions = ({
   trackKey,
   subjectKey,
@@ -30,20 +44,25 @@ const SamplePaperQuestions = ({
   // e.g. "Class 12 · Physics", shown on the header's continue card
   title: string;
   scrollsInside: boolean;
-}) => (
-  <PaperAnswers
-    questions={useSamplePaper(trackKey, subjectKey)}
-    questionCount={TOTAL}
-    durationSeconds={SAMPLE_TEST_DURATION_SECONDS}
-    instruction={TEXT.instruction}
-    scrollsInside={scrollsInside}
-    session={{
-      key: `sample:${trackKey}:${subjectKey}`,
-      title,
-      href: toTestPaper(trackKey, subjectKey),
-    }}
-  />
-);
+}) => {
+  const key = `sample:${trackKey}:${subjectKey}`;
+  // Fixed when the paper opens, so it stays the same while on screen
+  const [week] = useState(() => weekForSession(key));
+  return (
+    <PaperAnswers
+      questions={useSamplePaper(trackKey, subjectKey, week)}
+      questionCount={TOTAL}
+      durationSeconds={SAMPLE_TEST_DURATION_SECONDS}
+      instruction={TEXT.instruction}
+      scrollsInside={scrollsInside}
+      session={{
+        key,
+        title,
+        href: toTestPaper(trackKey, subjectKey),
+      }}
+    />
+  );
+};
 
 export type SampleTestPaperProps = {
   // The class or exam the paper opens on; the first one by default.

@@ -2343,4 +2343,30 @@ export const MIGRATIONS: readonly Migration[] = [
         );
     `,
   },
+  {
+    // Every paper (each topic test and each free paper) gets new questions
+    // every Wednesday, written ahead of time by the weekly paper job
+    // (jobs/papers.ts). A question is never used twice on the same paper:
+    // prompt_key is a hash of its normalised wording, unique per paper. A
+    // week's paper is complete or absent: the job saves all of it at once.
+    // Additive only. To undo: DROP TABLE paper_questions;
+    id: '039_paper_questions',
+    sql: `
+      CREATE TABLE paper_questions (
+        id BIGSERIAL PRIMARY KEY,
+        paper_key TEXT NOT NULL CHECK (length(paper_key) BETWEEN 1 AND 200),
+        week INTEGER NOT NULL CHECK (week >= 0),
+        position INTEGER NOT NULL CHECK (position >= 1),
+        prompt TEXT NOT NULL CHECK (length(prompt) BETWEEN 1 AND 1000),
+        options JSONB NOT NULL CHECK (jsonb_typeof(options) = 'array' AND jsonb_array_length(options) = 4),
+        answer_index INTEGER NOT NULL CHECK (answer_index BETWEEN 0 AND 3),
+        explanation TEXT NOT NULL,
+        prompt_key TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (paper_key, week, position),
+        UNIQUE (paper_key, prompt_key)
+      );
+      CREATE INDEX paper_questions_week ON paper_questions (week);
+    `,
+  },
 ];

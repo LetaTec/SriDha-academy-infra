@@ -1,5 +1,7 @@
 import type { SampleTestFigure, SampleTestQuestion } from './assessment';
 import { type PaperRow as Row, toPaper } from './paperRows';
+import { SAMPLE_PAPER_WEEK_100_ROWS } from './samplePapersWeek100';
+import { SAMPLE_PAPER_WEEK_100_EXPLANATIONS } from './samplePapersWeek100Explanations';
 
 // The sample test papers: 20 questions for each subject of each class or
 // exam, written as rows (see paperRows.ts).
@@ -4261,4 +4263,38 @@ export const findSamplePaper = (
       ? SAMPLE_TEST_BANK[trackKey as keyof typeof SAMPLE_TEST_BANK]
       : null;
   return track && Object.hasOwn(track, subjectKey) ? track[subjectKey] : null;
+};
+
+// Free papers written for one paper week (weeks start each Wednesday,
+// India time): a whole new paper for each class or exam subject, none of
+// whose questions an earlier copy of the paper has used. Paper week →
+// "class-or-exam:subject" → paper.
+const WEEKLY_SAMPLE_ROWS: Readonly<
+  Record<number, Readonly<Record<string, readonly Row[]>>>
+> = {
+  100: SAMPLE_PAPER_WEEK_100_ROWS,
+};
+const WEEKLY_SAMPLE_EXPLANATIONS: Readonly<
+  Record<number, Readonly<Record<string, readonly string[]>>>
+> = {
+  100: SAMPLE_PAPER_WEEK_100_EXPLANATIONS,
+};
+
+// The free paper written for a class or exam subject for one week, or null
+// when that week has none (the subject's own bank is used instead)
+export const findSamplePaperForWeek = (
+  trackKey: string,
+  subjectKey: string,
+  week: number,
+): readonly SampleTestQuestion[] | null => {
+  const key = `${trackKey}:${subjectKey}`;
+  const rows = Object.hasOwn(WEEKLY_SAMPLE_ROWS, week)
+    ? WEEKLY_SAMPLE_ROWS[week]
+    : null;
+  if (!rows || !Object.hasOwn(rows, key)) return null;
+  return toPaper(
+    `${trackKey}-${subjectKey}-week-${week}`,
+    rows[key],
+    WEEKLY_SAMPLE_EXPLANATIONS[week]?.[key],
+  );
 };

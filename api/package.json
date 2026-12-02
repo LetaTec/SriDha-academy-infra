@@ -19,6 +19,7 @@
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "@sentry/node": "^11.10.0",
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
