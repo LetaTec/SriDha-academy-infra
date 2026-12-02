@@ -1,7 +1,7 @@
 import { SAMPLE_TEST_TRACKS } from './assessment';
 import { findSamplePaper, findSamplePaperForWeek } from './sampleTestPapers';
 
-describe('the free papers written for paper week 100', () => {
+describe.each([100, 101])('the free papers written for paper week %i', week => {
   const papers = SAMPLE_TEST_TRACKS.flatMap(track =>
     track.subjects.map(subject => [track.key, subject.key] as const),
   );
@@ -9,10 +9,18 @@ describe('the free papers written for paper week 100', () => {
   it.each(papers)(
     '%s %s: 20 new questions, each with one right answer and a reason',
     (trackKey, subjectKey) => {
-      const paper = findSamplePaperForWeek(trackKey, subjectKey, 100)!;
+      const paper = findSamplePaperForWeek(trackKey, subjectKey, week)!;
       expect(paper).toHaveLength(20);
+      // Nothing from the subject's own bank or from any earlier week
       const earlier = new Set(
-        findSamplePaper(trackKey, subjectKey)!.map(question => question.prompt),
+        [
+          findSamplePaper(trackKey, subjectKey)!,
+          ...[100, 101]
+            .filter(earlierWeek => earlierWeek < week)
+            .map(earlierWeek =>
+              findSamplePaperForWeek(trackKey, subjectKey, earlierWeek)!,
+            ),
+        ].flatMap(questions => questions.map(question => question.prompt)),
       );
       paper.forEach(question => {
         expect(earlier.has(question.prompt)).toBe(false);

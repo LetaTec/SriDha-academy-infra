@@ -6,6 +6,7 @@ import {
   TOPIC_TEST_BANK,
 } from './topicTestPapers';
 import { TOPIC_TEST_WEEK_100_ROWS } from './topicTestsWeek100';
+import { TOPIC_TEST_WEEK_101_ROWS } from './topicTestsWeek101';
 
 // Every topic test has at least this many questions
 const MIN_QUESTIONS = 50;
@@ -94,20 +95,29 @@ describe('topic test papers', () => {
   });
 });
 
-describe('the papers written for paper week 100', () => {
-  const ids = Object.keys(TOPIC_TEST_WEEK_100_ROWS);
+describe.each([
+  [100, TOPIC_TEST_WEEK_100_ROWS],
+  [101, TOPIC_TEST_WEEK_101_ROWS],
+])('the papers written for paper week %i', (week, rows) => {
+  const ids = Object.keys(rows);
 
   it('has a new paper for every topic test', () => {
-    expect(ids.sort()).toEqual(Object.keys(TOPIC_TEST_BANK).sort());
+    expect([...ids].sort()).toEqual(Object.keys(TOPIC_TEST_BANK).sort());
   });
 
   it.each(ids)(
     '%s: 50 new questions, each with one right answer and a reason',
     topicId => {
-      const paper = findTopicTestForWeek(topicId, 100)!;
+      const paper = findTopicTestForWeek(topicId, week)!;
       expect(paper).toHaveLength(50);
+      // Nothing from the test's own bank or from any earlier week
       const earlier = new Set(
-        findTopicTest(topicId)!.map(question => question.prompt),
+        [
+          findTopicTest(topicId)!,
+          ...[100, 101]
+            .filter(earlierWeek => earlierWeek < week)
+            .map(earlierWeek => findTopicTestForWeek(topicId, earlierWeek)!),
+        ].flatMap(questions => questions.map(question => question.prompt)),
       );
       paper.forEach(question => {
         expect(earlier.has(question.prompt)).toBe(false);

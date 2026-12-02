@@ -2,6 +2,8 @@ import type { SampleTestFigure, SampleTestQuestion } from './assessment';
 import { type PaperRow as Row, toPaper } from './paperRows';
 import { SAMPLE_PAPER_WEEK_100_ROWS } from './samplePapersWeek100';
 import { SAMPLE_PAPER_WEEK_100_EXPLANATIONS } from './samplePapersWeek100Explanations';
+import { SAMPLE_PAPER_WEEK_101_ROWS } from './samplePapersWeek101';
+import { SAMPLE_PAPER_WEEK_101_EXPLANATIONS } from './samplePapersWeek101Explanations';
 
 // The sample test papers: 20 questions for each subject of each class or
 // exam, written as rows (see paperRows.ts).
@@ -4273,11 +4275,13 @@ const WEEKLY_SAMPLE_ROWS: Readonly<
   Record<number, Readonly<Record<string, readonly Row[]>>>
 > = {
   100: SAMPLE_PAPER_WEEK_100_ROWS,
+  101: SAMPLE_PAPER_WEEK_101_ROWS,
 };
 const WEEKLY_SAMPLE_EXPLANATIONS: Readonly<
   Record<number, Readonly<Record<string, readonly string[]>>>
 > = {
   100: SAMPLE_PAPER_WEEK_100_EXPLANATIONS,
+  101: SAMPLE_PAPER_WEEK_101_EXPLANATIONS,
 };
 
 // The free paper written for a class or exam subject for one week, or null
