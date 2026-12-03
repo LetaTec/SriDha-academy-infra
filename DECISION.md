@@ -1952,3 +1952,32 @@ Honest numbers, no storage before consent, and a withdrawal route on every page 
 ### 5. Consequences / Trade-offs
 
 Production needs legal review of `/privacy` and the bar wording. The Terms already referred to a Privacy Policy that did not exist as a page. The home title is now "SriDha Academy | Home" once the app runs; the tagline stays in `index.html` for crawlers. See `docs/analytics/GA4_IMPLEMENTATION.md`.
+
+## DEC-044: Paid Topic Test Papers Are Not Served by the Public Papers Route (H1, Phase 1)
+
+- **Decision ID**: `DEC-044`
+- **Date**: `2026-12-03`
+- **Decision Title**: `GET /api/papers/:paperKey/weeks/:week` serves free (`sample:`) papers only
+- **Status**: Implemented & Locally Verified (not merged, not deployed)
+
+### 1. Context / Problem
+
+The 2026-12-03 audit (H1) found that this unauthenticated route returned the weekly topic test papers, with `answerIndex` and `explanation`, to anyone. Topic tests are paid for.
+
+### 2. Decision(s)
+
+- The route serves only keys starting `sample:` (`findPublicPaper` in `api/src/modules/papers/paperList.ts`). Any other key, including every `topic:` key, is `404 PAPER_NOT_FOUND`, the same answer as an unknown paper.
+- The weekly paper job is unchanged: it still writes topic test papers to `paper_questions`, for the server-side attempts of Phase 2.
+- The website is unchanged: on the 404 it falls back to its bundled bank, as it already did when a week was missing.
+
+### 3. Alternatives Considered
+
+Requiring sign-in or a paid attempt on this route: that belongs to the attempt endpoints of Phase 2, which deliver questions without answers.
+
+### 4. Reason
+
+Closes the API exposure at once, with no change to payments, attempts or the website.
+
+### 5. Consequences / Trade-offs
+
+Paid questions are still exposed in the public website bundle and in the public GitHub repository (since 23 November 2026) until Phases 2 to 4 (server-side attempts and grading, removing the banks from the website, private content, retiring the exposed questions). Topic tests must not be treated as secure after this phase alone. Until Phase 2, AI-written topic papers are written (and paid for) but not shown to anyone.
