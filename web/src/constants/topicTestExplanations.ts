@@ -4,6 +4,8 @@
 
 import { CLASS_8_MATHS_TOPIC_TEST_EXPLANATIONS } from './class8MathsTopicTestExplanations';
 import { CLASS_8_SCIENCE_TOPIC_TEST_EXPLANATIONS } from './class8ScienceTopicTestExplanations';
+import { CLASS_9_MATHS_TOPIC_TEST_EXPLANATIONS } from './class9MathsTopicTestExplanations';
+import { CLASS_9_SCIENCE_TOPIC_TEST_EXPLANATIONS } from './class9ScienceTopicTestExplanations';
 import { CLASS_10_SCIENCE_TOPIC_TEST_EXPLANATIONS } from './class10ScienceTopicTestExplanations';
 
 const CHEMICAL_BONDING = [
@@ -390,5 +392,7 @@ export const TOPIC_TEST_EXPLANATIONS: Readonly<
   topic_accounts_partnership_class_12: PARTNERSHIP_ACCOUNTS,
   ...CLASS_8_MATHS_TOPIC_TEST_EXPLANATIONS,
   ...CLASS_8_SCIENCE_TOPIC_TEST_EXPLANATIONS,
+  ...CLASS_9_MATHS_TOPIC_TEST_EXPLANATIONS,
+  ...CLASS_9_SCIENCE_TOPIC_TEST_EXPLANATIONS,
   ...CLASS_10_SCIENCE_TOPIC_TEST_EXPLANATIONS,
 };

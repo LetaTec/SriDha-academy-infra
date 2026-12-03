@@ -100,8 +100,9 @@ describe('topic test attempts', () => {
     const ids = new Set(tests.map(test => test.id));
 
     // 7 featured tests and the chapters of Class 8 Mathematics (16),
-    // Class 8 Science (18) and Class 10 Science (16)
-    assert.equal(tests.length, 7 + 16 + 18 + 16);
+    // Class 8 Science (18), Class 9 Mathematics (8), Class 9 Science (13)
+    // and Class 10 Science (16)
+    assert.equal(tests.length, 7 + 16 + 18 + 8 + 13 + 16);
     assert.ok(tests.every(test => test.price.amountPaise === 500));
     assert.ok(ids.has(TEST_TOPIC));
     // GST is retired, its test with it; a class topic has no test

@@ -276,8 +276,9 @@ describe('weekly papers', () => {
   it('lists a paper for every topic test and every free paper', () => {
     const keys = WEEKLY_PAPERS.map(paper => paper.key);
     assert.equal(new Set(keys).size, keys.length);
+    assert.ok(keys.includes('sample:class9:mathematics'));
     assert.ok(keys.includes('sample:class10:science'));
     assert.ok(keys.includes('sample:ca:maths'));
-    assert.equal(keys.filter(key => key.startsWith('sample:')).length, 30);
+    assert.equal(keys.filter(key => key.startsWith('sample:')).length, 32);
   });
 });

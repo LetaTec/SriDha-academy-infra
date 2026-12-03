@@ -1,8 +1,15 @@
 import { SAMPLE_TEST_TRACKS } from './assessment';
 import { findSamplePaper, findSamplePaperForWeek } from './sampleTestPapers';
 
+// Class 9 papers start with paper week 100 on their own bank, so their
+// written weekly papers start with week 101
+const FIRST_WRITTEN_WEEK = (trackKey: string) =>
+  trackKey === 'class9' ? 101 : 100;
+
 describe.each([100, 101])('the free papers written for paper week %i', week => {
-  const papers = SAMPLE_TEST_TRACKS.flatMap(track =>
+  const papers = SAMPLE_TEST_TRACKS.filter(
+    track => FIRST_WRITTEN_WEEK(track.key) <= week,
+  ).flatMap(track =>
     track.subjects.map(subject => [track.key, subject.key] as const),
   );
 
@@ -16,7 +23,11 @@ describe.each([100, 101])('the free papers written for paper week %i', week => {
         [
           findSamplePaper(trackKey, subjectKey)!,
           ...[100, 101]
-            .filter(earlierWeek => earlierWeek < week)
+            .filter(
+              earlierWeek =>
+                FIRST_WRITTEN_WEEK(trackKey) <= earlierWeek &&
+                earlierWeek < week,
+            )
             .map(earlierWeek =>
               findSamplePaperForWeek(trackKey, subjectKey, earlierWeek)!,
             ),

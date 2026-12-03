@@ -79,6 +79,14 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
     ],
   },
   {
+    key: 'class9',
+    label: 'Class 9',
+    subjects: [
+      { key: 'mathematics', label: 'Mathematics' },
+      { key: 'science', label: 'Science' },
+    ],
+  },
+  {
     key: 'class10',
     label: 'Class 10',
     subjects: [{ key: 'science', label: 'Science' }],
@@ -188,6 +196,27 @@ export const TOPIC_TEST_QUESTION_COUNTS: Readonly<Record<string, number>> = {
   topic_physics_sources_of_energy_class_10: 50,
   topic_biology_our_environment_class_10: 50,
   topic_biology_management_of_natural_resources_class_10: 50,
+  topic_mathematics_coordinate_geometry_class_9: 50,
+  topic_mathematics_linear_polynomials_class_9: 50,
+  topic_mathematics_the_world_of_numbers_class_9: 50,
+  topic_mathematics_algebraic_identities_class_9: 50,
+  topic_mathematics_circles_class_9: 50,
+  topic_mathematics_perimeter_and_area_class_9: 50,
+  topic_mathematics_probability_class_9: 50,
+  topic_mathematics_sequences_and_progressions_class_9: 50,
+  topic_physics_how_science_works_class_9: 50,
+  topic_biology_the_cell_class_9: 50,
+  topic_biology_tissues_class_9: 50,
+  topic_physics_motion_class_9: 50,
+  topic_chemistry_mixtures_and_separation_class_9: 50,
+  topic_physics_force_and_laws_of_motion_class_9: 50,
+  topic_physics_work_energy_and_machines_class_9: 50,
+  topic_chemistry_structure_of_the_atom_class_9: 50,
+  topic_chemistry_atoms_and_molecules_class_9: 50,
+  topic_physics_sound_class_9: 50,
+  topic_biology_reproduction_class_9: 50,
+  topic_biology_diversity_and_classification_class_9: 50,
+  topic_physics_earth_as_a_system_class_9: 50,
 };
 
 // How many questions the topic's test has, or null when it has none yet

@@ -51,6 +51,20 @@ export const FREE_PAPERS: readonly FreePaperEntry[] = [
     syllabus: `the whole Science syllabus of ${NCERT(8)} (Curiosity)`,
   },
   {
+    track: 'class9',
+    subject: 'mathematics',
+    level: 'Class 9',
+    subjectName: 'Mathematics',
+    syllabus: `the whole Mathematics syllabus of ${NCERT(9)} (Ganita Manjari Part I: coordinates, linear polynomials, numbers, algebraic identities, circles, perimeter and area, probability, sequences and progressions)`,
+  },
+  {
+    track: 'class9',
+    subject: 'science',
+    level: 'Class 9',
+    subjectName: 'Science',
+    syllabus: `the whole Science syllabus of ${NCERT(9)} (Exploration: cells, tissues, motion, mixtures, force and laws of motion, work and energy, the atom, atoms and molecules, sound, reproduction, diversity and classification, the Earth as a system)`,
+  },
+  {
     track: 'class10',
     subject: 'science',
     level: 'Class 10',
