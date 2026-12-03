@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
-import { WEEKLY_PAPERS } from '../modules/papers/paperList.js';
+import { findPublicPaper, WEEKLY_PAPERS } from '../modules/papers/paperList.js';
 import { paperWeekOf, paperWeekStart } from '../modules/papers/paperWeek.js';
 import type {
   DraftQuestion,
@@ -271,6 +271,67 @@ describe('weekly papers', () => {
 
     const badWeek = await client.request('GET', `${path(0).slice(0, -1)}soon`);
     assert.equal(badWeek.status, 400);
+  });
+
+  it('never serves a paid topic test paper publicly, though the job still writes it', async () => {
+    const { writer } = fakeWriter();
+    const current = week();
+    await writeWeekPaper({ db: server.db, writer }, TOPIC_PAPER, current);
+    await writeWeekPaper({ db: server.db, writer }, FREE_PAPER, current);
+    // The weekly job is unaffected: the topic paper is written and stored
+    const stored = await server.db.all<{ prompt: string }>(
+      'SELECT prompt FROM paper_questions WHERE paper_key = $1 AND week = $2',
+      [TOPIC_PAPER.key, current],
+    );
+    assert.equal(stored.length, TOPIC_PAPER.size);
+
+    const client = server.createClient();
+    const topicPath = (key: string) =>
+      `/api/papers/${encodeURIComponent(key)}/weeks/${current}`;
+    for (const key of [
+      TOPIC_PAPER.key,
+      ` ${TOPIC_PAPER.key} `,
+      TOPIC_PAPER.key.toUpperCase(),
+      `sample:${TOPIC_PAPER.key}`,
+    ]) {
+      const response = await client.request('GET', topicPath(key));
+      assert.equal(response.status, 404, key);
+      // Answered exactly like a paper that does not exist
+      assert.equal(response.body.code, 'PAPER_NOT_FOUND', key);
+      const body = JSON.stringify(response.body);
+      assert.ok(!body.includes('answerIndex'), key);
+      assert.ok(!body.includes('explanation'), key);
+      assert.ok(
+        stored.every(question => !body.includes(question.prompt)),
+        key,
+      );
+    }
+    // Every week of it, including ones already over
+    for (const paperWeek of [0, current - 1, current + 1]) {
+      const response = await client.request(
+        'GET',
+        `/api/papers/${encodeURIComponent(TOPIC_PAPER.key)}/weeks/${paperWeek}`,
+      );
+      assert.equal(response.status, 404);
+      assert.equal(response.body.code, 'PAPER_NOT_FOUND');
+    }
+
+    // The free paper of the same week is still served in full
+    const free = await client.request(
+      'GET',
+      `/api/papers/${encodeURIComponent(FREE_PAPER.key)}/weeks/${current}`,
+    );
+    assert.equal(free.status, 200);
+    assert.equal(free.body.questions.length, FREE_PAPER.size);
+    assert.equal(typeof free.body.questions[0].answerIndex, 'number');
+  });
+
+  it('serves every free paper key and no topic test key', () => {
+    for (const paper of WEEKLY_PAPERS) {
+      const isFree = paper.key.startsWith('sample:');
+      assert.equal(findPublicPaper(paper.key) !== null, isFree, paper.key);
+    }
+    assert.ok(WEEKLY_PAPERS.some(paper => paper.key.startsWith('topic:')));
   });
 
   it('lists a paper for every topic test and every free paper', () => {

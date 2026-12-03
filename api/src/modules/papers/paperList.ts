@@ -48,3 +48,11 @@ export const WEEKLY_PAPERS: readonly WeeklyPaper[] = [
 const PAPERS_BY_KEY = new Map(WEEKLY_PAPERS.map(paper => [paper.key, paper]));
 
 export const findWeeklyPaper = (key: string) => PAPERS_BY_KEY.get(key) ?? null;
+
+// Free papers are public. Topic test papers are paid for, so their
+// questions, answers and explanations are never served by the public
+// papers route (H1, DECISION.md DEC-044).
+export const FREE_PAPER_KEY_PREFIX = 'sample:';
+
+export const findPublicPaper = (key: string) =>
+  key.startsWith(FREE_PAPER_KEY_PREFIX) ? findWeeklyPaper(key) : null;
