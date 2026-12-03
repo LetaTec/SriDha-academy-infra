@@ -76,7 +76,7 @@ export type SampleTestPaperProps = {
 };
 
 // A 20-question sample test on a paper sheet. The student picks a class or
-// exam (Class 8, Class 11, JEE, CA / CPT, …), then a subject in it; each choice
+// exam (Class 8, Class 11, JEE, CA Foundation, …), then a subject in it; each choice
 // opens a fresh paper. The clock starts with the first answer.
 export const SampleTestPaper = ({
   initialTrack = SAMPLE_TEST_DEFAULT_TRACK,

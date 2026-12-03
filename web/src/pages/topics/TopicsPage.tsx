@@ -12,7 +12,11 @@ import { Section } from '@components/ui/Section/Section';
 import { Text } from '@components/ui/Text/Text';
 import { LANDING_TEXT } from '@constants/landing';
 import { PAGE_TEXT } from '@constants/pages';
-import { SUBJECT_LABEL, TOPIC_FILTER_PARAM } from '@constants/topics';
+import {
+  levelGroupTitle,
+  SUBJECT_LABEL,
+  TOPIC_FILTER_PARAM,
+} from '@constants/topics';
 import { useCheckout } from '@hooks/useCheckout';
 import { useTopicPreviews } from '@hooks/useTopicPreviews';
 import { hasBatches } from '@services/catalogue';
@@ -168,7 +172,7 @@ const TopicsPage = () => {
                       variant="item"
                       className={cn('classHead')}
                     >
-                      {classGroup.level}
+                      {levelGroupTitle(group.subject, classGroup.level)}
                     </Heading>
                     <TopicPreviewGrid
                       previews={classGroup.topics}

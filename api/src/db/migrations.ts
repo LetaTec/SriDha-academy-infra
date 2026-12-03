@@ -2369,4 +2369,18 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX paper_questions_week ON paper_questions (week);
     `,
   },
+  {
+    // The CA exam level is now called by its current ICAI name, "CA
+    // Foundation" (it was "CA-CPT"). Only the level text shown on topic
+    // cards, the ticker and checkout changes: topic ids (which still end in
+    // _ca_cpt), batches, prices, dates, enrolments and payments are untouched,
+    // and payments keep the item description recorded when they were made.
+    // The seed writes the new name too; this brings an existing database in
+    // line without re-running the seed. Safe to run again.
+    // To undo: UPDATE topics SET level = 'CA-CPT' WHERE level = 'CA Foundation';
+    id: '040_ca_foundation_level',
+    sql: `
+      UPDATE topics SET level = 'CA Foundation' WHERE level = 'CA-CPT';
+    `,
+  },
 ];

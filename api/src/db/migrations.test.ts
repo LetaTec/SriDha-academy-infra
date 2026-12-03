@@ -1387,3 +1387,84 @@ describe('migration 033: topic tests stand on their own', () => {
     }
   });
 });
+
+describe('migration 040: CA-CPT is now CA Foundation', () => {
+  const CA_TOPIC_IDS = [
+    'topic_economics_business_cycles_ca_cpt',
+    'topic_mathematics_logarithms_ca_cpt',
+    'topic_mathematics_time_and_work_ca_cpt',
+  ];
+
+  it('renames only the level, keeping every id, price, batch and other topic as it was', async () => {
+    const db = await openDatabase(':memory:');
+    try {
+      // A production database seeded before the rename
+      await seededWithout(db, '040_ca_foundation_level');
+      await db.query(
+        "UPDATE topics SET level = 'CA-CPT' WHERE id = ANY($1::text[])",
+        [CA_TOPIC_IDS],
+      );
+      const topicsBefore = await db.all<Record<string, unknown>>(
+        'SELECT * FROM topics ORDER BY id',
+      );
+      const batchesBefore = await db.all<Record<string, unknown>>(
+        'SELECT * FROM batches ORDER BY id',
+      );
+
+      await runOnly(db, '040_ca_foundation_level');
+
+      const topicsAfter = await db.all<Record<string, unknown>>(
+        'SELECT * FROM topics ORDER BY id',
+      );
+      assert.deepEqual(
+        topicsAfter
+          .filter(topic => topic.level === 'CA Foundation')
+          .map(topic => topic.id),
+        CA_TOPIC_IDS,
+      );
+      assert.equal(
+        topicsAfter.some(topic => topic.level === 'CA-CPT'),
+        false,
+      );
+      // Everything but the level is unchanged, and other topics entirely
+      assert.deepEqual(
+        topicsAfter.map(({ level: _level, ...rest }) => rest),
+        topicsBefore.map(({ level: _level, ...rest }) => rest),
+      );
+      assert.deepEqual(
+        topicsAfter.filter(topic => !CA_TOPIC_IDS.includes(String(topic.id))),
+        topicsBefore.filter(topic => !CA_TOPIC_IDS.includes(String(topic.id))),
+      );
+      assert.deepEqual(
+        await db.all('SELECT * FROM batches ORDER BY id'),
+        batchesBefore,
+      );
+
+      // Running it again changes nothing
+      await db.exec(
+        MIGRATIONS.find(item => item.id === '040_ca_foundation_level')!.sql,
+      );
+      assert.deepEqual(
+        await db.all('SELECT * FROM topics ORDER BY id'),
+        topicsAfter,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('agrees with the seed, which writes CA Foundation', () => {
+    const levels = TOPIC_LIBRARY.filter(topic =>
+      CA_TOPIC_IDS.includes(topic.id),
+    ).map(topic => topic.level);
+    assert.deepEqual(levels, [
+      'CA Foundation',
+      'CA Foundation',
+      'CA Foundation',
+    ]);
+    assert.equal(
+      TOPIC_LIBRARY.some(topic => topic.level === 'CA-CPT'),
+      false,
+    );
+  });
+});

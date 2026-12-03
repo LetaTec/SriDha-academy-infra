@@ -1,4 +1,8 @@
-import { SUBJECT_KEYWORDS, SUBJECT_LABEL } from '@constants/topics';
+import {
+  SUBJECT_KEYWORDS,
+  SUBJECT_LABEL,
+  subjectLabelAt,
+} from '@constants/topics';
 import type { TopicPreview } from '@services/catalogue';
 
 import { parseClassQuery } from './classLevel';
@@ -31,6 +35,7 @@ export const searchTopicPreviews = (
       preview.title,
       ...preview.subtopics,
       SUBJECT_LABEL[preview.subject],
+      subjectLabelAt(preview.subject, preview.level),
       ...SUBJECT_KEYWORDS[preview.subject],
     ].map(text => text.toLowerCase());
     return words.every(word => texts.some(text => text.includes(word)));

@@ -122,12 +122,12 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
   },
   {
     key: 'ca',
-    label: 'CA / CPT',
+    label: 'CA Foundation',
     subjects: [
       { key: 'accounting', label: 'Accounting' },
       { key: 'law', label: 'Business law' },
       { key: 'economics', label: 'Business economics' },
-      { key: 'maths', label: 'Business maths & statistics' },
+      { key: 'maths', label: 'Quantitative Aptitude' },
     ],
   },
 ];

@@ -147,7 +147,7 @@ describe('SampleTestPaper', () => {
       'JEE',
       'NEET',
       'Reasoning & aptitude',
-      'CA / CPT',
+      'CA Foundation',
     ]);
     SAMPLE_TEST_TRACKS.forEach(track =>
       track.subjects.forEach(subject => {
@@ -205,7 +205,7 @@ describe('SampleTestPaper', () => {
       }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'CA / CPT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'CA Foundation' }));
     expect(
       within(screen.getByRole('group', { name: 'Choose a subject' })).getByRole(
         'button',

@@ -3998,7 +3998,7 @@ const VERBAL_ABILITY: readonly Row[] = [
   ],
 ];
 
-// CA / CPT (CA Foundation)
+// CA Foundation
 
 const CA_ACCOUNTING: readonly Row[] = [
   [
