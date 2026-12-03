@@ -11,6 +11,11 @@ import { TOPIC_TEST_WEEK_101_ROWS } from './topicTestsWeek101';
 // Every topic test has at least this many questions
 const MIN_QUESTIONS = 50;
 
+// Class 9 tests start with paper week 100 on their own bank, so their
+// written weekly papers start with week 101
+const FIRST_WRITTEN_WEEK = (topicId: string) =>
+  topicId.endsWith('_class_9') ? 101 : 100;
+
 describe('topic test papers', () => {
   const papers = Object.entries(TOPIC_TEST_BANK).map(
     ([topicId, questions]) => ({
@@ -19,12 +24,12 @@ describe('topic test papers', () => {
     }),
   );
 
-  it('has a paper for each featured topic and each Class 8 and Class 10 chapter', () => {
+  it('has a paper for each featured topic and each Class 8, 9 and 10 chapter', () => {
     // 7 featured tests; Class 8 Mathematics 16, Class 8 Science 18,
-    // Class 10 Science 16
-    expect(papers).toHaveLength(7 + 16 + 18 + 16);
+    // Class 9 Mathematics 8, Class 9 Science 13, Class 10 Science 16
+    expect(papers).toHaveLength(7 + 16 + 18 + 8 + 13 + 16);
     papers.forEach(paper =>
-      expect(paper.topicId).toMatch(/^topic_[a-z0-9_]+_class_(8|10|11|12)$/),
+      expect(paper.topicId).toMatch(/^topic_[a-z0-9_]+_class_(8|9|10|11|12)$/),
     );
     expect(
       papers.filter(paper =>
@@ -38,6 +43,18 @@ describe('topic test papers', () => {
         ),
       ),
     ).toHaveLength(18);
+    expect(
+      papers.filter(paper =>
+        /^topic_mathematics_[a-z_]+_class_9$/.test(paper.topicId),
+      ),
+    ).toHaveLength(8);
+    expect(
+      papers.filter(paper =>
+        /^topic_(chemistry|biology|physics)_[a-z_]+_class_9$/.test(
+          paper.topicId,
+        ),
+      ),
+    ).toHaveLength(13);
     expect(
       papers.filter(paper =>
         /^topic_(chemistry|biology|physics)_[a-z_]+_class_10$/.test(
@@ -102,7 +119,11 @@ describe.each([
   const ids = Object.keys(rows);
 
   it('has a new paper for every topic test', () => {
-    expect([...ids].sort()).toEqual(Object.keys(TOPIC_TEST_BANK).sort());
+    expect([...ids].sort()).toEqual(
+      Object.keys(TOPIC_TEST_BANK)
+        .filter(topicId => FIRST_WRITTEN_WEEK(topicId) <= week)
+        .sort(),
+    );
   });
 
   it.each(ids)(
@@ -115,7 +136,11 @@ describe.each([
         [
           findTopicTest(topicId)!,
           ...[100, 101]
-            .filter(earlierWeek => earlierWeek < week)
+            .filter(
+              earlierWeek =>
+                FIRST_WRITTEN_WEEK(topicId) <= earlierWeek &&
+                earlierWeek < week,
+            )
             .map(earlierWeek => findTopicTestForWeek(topicId, earlierWeek)!),
         ].flatMap(questions => questions.map(question => question.prompt)),
       );

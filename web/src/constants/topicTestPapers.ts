@@ -1,6 +1,8 @@
 import type { SampleTestQuestion } from './assessment';
 import { CLASS_8_MATHS_TOPIC_TEST_ROWS } from './class8MathsTopicTests';
 import { CLASS_8_SCIENCE_TOPIC_TEST_ROWS } from './class8ScienceTopicTests';
+import { CLASS_9_MATHS_TOPIC_TEST_ROWS } from './class9MathsTopicTests';
+import { CLASS_9_SCIENCE_TOPIC_TEST_ROWS } from './class9ScienceTopicTests';
 import { CLASS_10_SCIENCE_TOPIC_TEST_ROWS } from './class10ScienceTopicTests';
 import { type PaperRow, toPaper } from './paperRows';
 import { TOPIC_TEST_EXPLANATIONS } from './topicTestExplanations';
@@ -2214,6 +2216,8 @@ const TOPIC_TEST_ROWS: Readonly<Record<string, readonly PaperRow[]>> = {
   topic_accounts_partnership_class_12: PARTNERSHIP_ACCOUNTS,
   ...CLASS_8_MATHS_TOPIC_TEST_ROWS,
   ...CLASS_8_SCIENCE_TOPIC_TEST_ROWS,
+  ...CLASS_9_MATHS_TOPIC_TEST_ROWS,
+  ...CLASS_9_SCIENCE_TOPIC_TEST_ROWS,
   ...CLASS_10_SCIENCE_TOPIC_TEST_ROWS,
 };
 
