@@ -117,7 +117,7 @@ export const FREE_PAPERS: readonly FreePaperEntry[] = [
       ['accounting', 'Accounting'],
       ['law', 'Business law'],
       ['economics', 'Business economics'],
-      ['maths', 'Business maths & statistics'],
+      ['maths', 'Quantitative Aptitude'],
     ] as const
   ).map(([subject, subjectName]) => ({
     track: 'ca',

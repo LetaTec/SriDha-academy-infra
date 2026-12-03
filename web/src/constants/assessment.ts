@@ -64,7 +64,7 @@ const CLASS_SUBJECTS: readonly SampleTestSubject[] = [
   { key: 'economics', label: 'Economics' },
   { key: 'physics', label: 'Physics' },
   { key: 'chemistry', label: 'Chemistry' },
-  { key: 'mathematics', label: 'Mathematics' },
+  { key: 'mathematics', label: 'Quantitative Aptitude' },
   { key: 'biology', label: 'Biology' },
 ];
 
@@ -74,7 +74,7 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
     key: 'class8',
     label: 'Class 8',
     subjects: [
-      { key: 'mathematics', label: 'Mathematics' },
+      { key: 'mathematics', label: 'Quantitative Aptitude' },
       { key: 'science', label: 'Science' },
     ],
   },
@@ -82,7 +82,7 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
     key: 'class9',
     label: 'Class 9',
     subjects: [
-      { key: 'mathematics', label: 'Mathematics' },
+      { key: 'mathematics', label: 'Quantitative Aptitude' },
       { key: 'science', label: 'Science' },
     ],
   },
@@ -99,7 +99,7 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
     subjects: [
       { key: 'physics', label: 'Physics' },
       { key: 'chemistry', label: 'Chemistry' },
-      { key: 'mathematics', label: 'Mathematics' },
+      { key: 'mathematics', label: 'Quantitative Aptitude' },
     ],
   },
   {
@@ -122,12 +122,12 @@ export const SAMPLE_TEST_TRACKS: readonly SampleTestTrack[] = [
   },
   {
     key: 'ca',
-    label: 'CA / CPT',
+    label: 'CA Foundation',
     subjects: [
       { key: 'accounting', label: 'Accounting' },
       { key: 'law', label: 'Business law' },
       { key: 'economics', label: 'Business economics' },
-      { key: 'maths', label: 'Business maths & statistics' },
+      { key: 'maths', label: 'Quantitative Aptitude' },
     ],
   },
 ];

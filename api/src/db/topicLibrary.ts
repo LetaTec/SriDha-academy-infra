@@ -88,7 +88,7 @@ const TOPIC_LIBRARY_CONTENT: readonly LibraryTopic[] = [
   {
     id: 'topic_mathematics_time_and_work_ca_cpt',
     subject: 'mathematics',
-    level: 'CA-CPT',
+    level: 'CA Foundation',
     title: 'Time and work',
     lessons: [
       'Work and efficiency',
@@ -174,7 +174,7 @@ const TOPIC_LIBRARY_CONTENT: readonly LibraryTopic[] = [
   {
     id: 'topic_mathematics_logarithms_ca_cpt',
     subject: 'mathematics',
-    level: 'CA-CPT',
+    level: 'CA Foundation',
     title: 'Logarithms',
     lessons: [
       'Laws of logarithms',
@@ -200,7 +200,7 @@ const TOPIC_LIBRARY_CONTENT: readonly LibraryTopic[] = [
   {
     id: 'topic_economics_business_cycles_ca_cpt',
     subject: 'economics',
-    level: 'CA-CPT',
+    level: 'CA Foundation',
     title: 'Business cycles',
     lessons: [
       'Phases of a business cycle',

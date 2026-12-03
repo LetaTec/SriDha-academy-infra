@@ -147,7 +147,7 @@ describe('SampleTestPaper', () => {
       'JEE',
       'NEET',
       'Reasoning & aptitude',
-      'CA / CPT',
+      'CA Foundation',
     ]);
     SAMPLE_TEST_TRACKS.forEach(track =>
       track.subjects.forEach(subject => {
@@ -183,7 +183,7 @@ describe('SampleTestPaper', () => {
       within(subjects)
         .getAllByRole('button')
         .map(button => button.textContent),
-    ).toEqual(['Physics', 'Chemistry', 'Mathematics']);
+    ).toEqual(['Physics', 'Chemistry', 'Quantitative Aptitude']);
     expect(
       within(subjects).getByRole('button', { name: 'Physics' }),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -196,7 +196,7 @@ describe('SampleTestPaper', () => {
     expect(screen.getByText('Answered 0 of 20')).toBeInTheDocument();
 
     fireEvent.click(
-      within(subjects).getByRole('button', { name: 'Mathematics' }),
+      within(subjects).getByRole('button', { name: 'Quantitative Aptitude' }),
     );
     // Each paper is asked of the API first (not written here)
     expect(
@@ -205,7 +205,7 @@ describe('SampleTestPaper', () => {
       }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'CA / CPT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'CA Foundation' }));
     expect(
       within(screen.getByRole('group', { name: 'Choose a subject' })).getByRole(
         'button',

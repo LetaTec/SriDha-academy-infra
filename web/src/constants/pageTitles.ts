@@ -2,7 +2,7 @@ import { APP_ROUTES } from './routes';
 
 // Document titles, which are also what analytics reports for each page.
 // "SriDha Academy | Home". A subject filter on the Topics page names the
-// subject instead ("SriDha Academy | Mathematics").
+// subject instead ("SriDha Academy | Quantitative Aptitude").
 export const TITLE_PREFIX = 'SriDha Academy';
 
 export const NOT_FOUND_TITLE = 'Page not found';

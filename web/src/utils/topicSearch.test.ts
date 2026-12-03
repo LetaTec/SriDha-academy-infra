@@ -96,3 +96,25 @@ describe('searchTopicPreviews', () => {
     expect(listTopicClasses(PREVIEWS)).toEqual([11, 12]);
   });
 });
+
+describe('Quantitative Aptitude naming', () => {
+  const maths = (title: string, level: string): TopicPreview => ({
+    ...preview(title, level),
+    subject: SUBJECT.mathematics,
+  });
+  const MATHS = [
+    maths('Time and work', 'CA Foundation'),
+    maths('Trigonometry', 'Class 10'),
+  ];
+  const found = (query: string) =>
+    searchTopicPreviews(MATHS, query).results.map(item => item.title);
+
+  it('finds maths topics by the new name and by the old one', () => {
+    expect(found('quantitative aptitude')).toEqual([
+      'Time and work',
+      'Trigonometry',
+    ]);
+    expect(found('mathematics')).toEqual(['Time and work', 'Trigonometry']);
+    expect(found('maths')).toEqual(['Time and work', 'Trigonometry']);
+  });
+});

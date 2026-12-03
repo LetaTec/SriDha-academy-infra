@@ -15,7 +15,7 @@ export const LEARNING_MODEL_TEXT = {
       photo: 'overwhelmed',
       title: 'Big Subjects',
       description:
-        'Subjects like Mathematics, Accounts, Science, Economics and other subjects related to professional courses can feel overwhelming when students have to learn everything at once',
+        'Subjects like Quantitative Aptitude, Accounts, Science, Economics and other subjects related to professional courses can feel overwhelming when students have to learn everything at once',
     },
     {
       index: '02',

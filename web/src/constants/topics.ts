@@ -21,7 +21,7 @@ export const SUBJECT_LABEL: Record<SubjectKey, string> = {
   economics: 'Economics',
   physics: 'Physics',
   chemistry: 'Chemistry',
-  mathematics: 'Mathematics',
+  mathematics: 'Quantitative Aptitude',
   biology: 'Biology',
 };
 
@@ -32,7 +32,7 @@ export const SUBJECT_KEYWORDS: Record<SubjectKey, readonly string[]> = {
   economics: ['Eco', 'Commerce'],
   physics: ['Science'],
   chemistry: ['Science'],
-  mathematics: ['Maths', 'Math'],
+  mathematics: ['Mathematics', 'Maths', 'Math'],
   biology: ['Bio', 'Science'],
 };
 
@@ -58,7 +58,7 @@ export const STREAM_LABEL: Record<StreamKey, string> = {
   science: 'Science',
 };
 
-// Mathematics is taught in both streams
+// Quantitative Aptitude (mathematics) is taught in both streams
 export const SUBJECT_STREAMS: Record<SubjectKey, readonly StreamKey[]> = {
   accountancy: [STREAM.commerce],
   businessStudies: [STREAM.commerce],
