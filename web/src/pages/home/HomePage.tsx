@@ -8,6 +8,7 @@ import { APP_ROUTES } from '@constants/routes';
 import { useCatalogue } from '@hooks/useCatalogue';
 import { TOPIC_FILTER_PARAM } from '@constants/topics';
 import { useCheckout } from '@hooks/useCheckout';
+import { useInstallApp } from '@hooks/useInstallApp';
 import { useTopicSelection } from '@hooks/useTopicSelection';
 import {
   findBatchContext,
@@ -28,6 +29,9 @@ const HomePage = () => {
     useTopicSelection();
   const { openCheckout } = useCheckout();
   const navigate = useNavigate();
+  // Inside the installed app the homepage is kept simple: search, the free
+  // paper and the topics, without the book, illustrations and story sections
+  const { isInstalled: isApp } = useInstallApp();
 
   const topicContext = findTopicContext(catalogue.subjects, topicId);
   const batchContext = findBatchContext(catalogue.subjects, batchId);
@@ -62,32 +66,38 @@ const HomePage = () => {
         onOpenTopic={topicId => openCheckout(topicId)}
         onSelectBatch={openCheckout}
         onBrowseTopics={browseTopics}
+        plain={isApp}
       />
       {/* 2. AI Assessment Experience, right under the search */}
-      <AiTestSection />
+      <AiTestSection compact={isApp} />
 
       {/* 3. Real Subject Discovery */}
       <TopicsSection
         catalogue={catalogue}
         onOpenTopic={openTopic}
         onSelectBatch={handleSelectBatch}
+        showBook={!isApp}
       />
 
-      {/* 4. Interactive Learning Journey */}
-      <LearningJourneySection />
+      {isApp ? null : (
+        <>
+          {/* 4. Interactive Learning Journey */}
+          <LearningJourneySection />
 
-      {/* 5. The three paths: classes, past papers, topic tests */}
-      <ProgramsSection />
+          {/* 5. The three paths: classes, past papers, topic tests */}
+          <ProgramsSection />
 
-      {/* 6. Closing CTA */}
-      <ClosingCta
-        titleId="cta-title"
-        eyebrow={CTA_TEXT.eyebrow}
-        title={CTA_TEXT.title}
-        titleEmphasis={CTA_TEXT.titleEmphasis}
-        actionLabel={CTA_TEXT.action}
-        to={APP_ROUTES.TOPICS}
-      />
+          {/* 6. Closing CTA */}
+          <ClosingCta
+            titleId="cta-title"
+            eyebrow={CTA_TEXT.eyebrow}
+            title={CTA_TEXT.title}
+            titleEmphasis={CTA_TEXT.titleEmphasis}
+            actionLabel={CTA_TEXT.action}
+            to={APP_ROUTES.TOPICS}
+          />
+        </>
+      )}
 
       {/* A topic opened from the topics section, kept in the URL */}
       <TopicDialog

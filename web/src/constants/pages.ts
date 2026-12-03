@@ -9,6 +9,13 @@ export const PAGE_TEXT = {
   routeErrorTitleEmphasis: 'wrong.',
   routeErrorMessage:
     'Please refresh the page. If the problem continues, try again later.',
+  // When the page could not load because the device is offline (the
+  // installed app still opens without a connection)
+  offlineTitle: 'You are',
+  offlineTitleEmphasis: 'offline.',
+  offlineMessage:
+    'This page needs the internet. Connect to Wi-Fi or mobile data and try again',
+  tryAgain: 'Try again',
   topicsTitle: 'Every topic,',
   topicsTitleEmphasis: 'one at a time.',
   topicsFilterTitle: 'Filter by',

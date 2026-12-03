@@ -1,3 +1,7 @@
+.book {
+  margin-bottom: var(--space-8);
+}
+
 .more {
   display: flex;
   justify-content: center;

@@ -14,6 +14,7 @@ import '@styles/typography.css';
 import { startDocumentTitles } from './app/documentTitle';
 import { redirectToCanonicalHost } from './app/canonicalHost';
 import { initErrorReporting } from './app/errorReporting';
+import { startInstallPrompt } from './app/installPrompt';
 import { preloadPriceFonts } from './app/preloadPriceFonts';
 import {
   CATALOGUE_CACHE_MAX_AGE_MS,
@@ -23,6 +24,7 @@ import {
   shouldPersistQuery,
 } from './app/queryClient';
 import { router } from './app/router';
+import { registerServiceWorker } from './app/serviceWorker';
 
 // Most visitors start on the homepage. Warming that chunk at boot means the
 // page paints on the first frame instead of flashing a loader first.
@@ -45,6 +47,10 @@ if (!redirectToCanonicalHost()) {
   // until the visitor accepts when consent is required
   initAnalytics(router);
   preloadPriceFonts();
+  // The installable app: caught before React draws the footer that offers
+  // it, and the service worker registered once the page has loaded
+  startInstallPrompt();
+  registerServiceWorker();
 
   ReactDOM.createRoot(rootElement).render(
     <React.StrictMode>

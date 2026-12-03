@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import cx from 'classnames/bind';
 
 import { AnalyticsChoicesControl } from '@components/analytics/AnalyticsChoicesControl/AnalyticsChoicesControl';
+import { InstallAppControl } from '@components/app/InstallAppControl/InstallAppControl';
 import { BrandLogo } from '@components/brand/BrandLogo/BrandLogo';
 import { Container } from '@components/ui/Container/Container';
 import { Text } from '@components/ui/Text/Text';
@@ -50,6 +51,7 @@ export const SiteFooter = () => {
           <span>{BRAND.copyright}</span>
           {/* Taking a choice back is as easy as making it */}
           <AnalyticsChoicesControl className={cn('control')} />
+          <InstallAppControl className={cn('control')} />
           <span>{BRAND.footerNote}</span>
         </div>
       </Container>

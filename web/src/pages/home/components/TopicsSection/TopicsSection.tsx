@@ -26,6 +26,9 @@ export type TopicsSectionProps = {
   catalogue: CatalogueState;
   onOpenTopic?: (topicId: string) => void;
   onSelectBatch?: (nextTopicId: string, batch: Batch) => void;
+  // The installed app leaves out the page-turning book and shows the topic
+  // cards alone
+  showBook?: boolean;
 };
 
 // Section 2: Real subject and topic discovery.
@@ -34,6 +37,7 @@ export const TopicsSection = ({
   catalogue,
   onOpenTopic = () => {},
   onSelectBatch = () => {},
+  showBook = true,
 }: TopicsSectionProps) => {
   const { openCheckout } = useCheckout();
   const { previews, isLoading, hasError, reload } = useTopicPreviews();
@@ -53,13 +57,15 @@ export const TopicsSection = ({
       />
 
       {/* Living Syllabus Interactive Book */}
-      <div style={{ marginBottom: 'var(--space-8)' }}>
-        <InteractiveBook
-          catalogue={catalogue}
-          onOpenTopic={onOpenTopic}
-          onSelectBatch={onSelectBatch}
-        />
-      </div>
+      {showBook ? (
+        <div className={cn('book')}>
+          <InteractiveBook
+            catalogue={catalogue}
+            onOpenTopic={onOpenTopic}
+            onSelectBatch={onSelectBatch}
+          />
+        </div>
+      ) : null}
 
       {/* Topic Batch Previews */}
       {isLoading || hasError ? (
