@@ -1,0 +1,7 @@
+.steps {
+  display: grid;
+  gap: var(--space-1-5);
+  margin: var(--space-3) 0;
+  padding-left: var(--space-3);
+  list-style: decimal;
+}

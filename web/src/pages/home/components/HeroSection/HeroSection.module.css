@@ -166,3 +166,15 @@
     padding-bottom: var(--space-6);
   }
 }
+
+/* The installed app: the search alone, without the illustrations */
+.plain {
+  min-height: 0;
+  padding-top: calc(var(--height-header) + var(--space-5));
+  padding-bottom: var(--space-6);
+}
+
+.plain .layout {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'center';
+}

@@ -40,6 +40,8 @@ export type HeroSectionProps = {
   onSelectBatch: (topicId: string, batchId: string) => void;
   // Opens the Topics page searched for the query
   onBrowseTopics: (query: string) => void;
+  // The installed app keeps the search and leaves the illustrations out
+  plain?: boolean;
 };
 
 // Section 1: "Search your topic". The first thing every visitor sees, with no
@@ -48,6 +50,7 @@ export const HeroSection = ({
   onOpenTopic,
   onSelectBatch,
   onBrowseTopics,
+  plain = false,
 }: HeroSectionProps) => {
   const { previews } = useTopicPreviews();
   const popular = previews.slice(0, POPULAR_TOPIC_COUNT);
@@ -55,11 +58,11 @@ export const HeroSection = ({
   return (
     <section
       id={HOME_SECTION_ID.home}
-      className={cn('heroSection')}
+      className={cn('heroSection', { plain })}
       aria-labelledby={TITLE_ID}
     >
       <Container className={cn('layout')}>
-        <IllustrationColumn side="start" />
+        {plain ? null : <IllustrationColumn side="start" />}
         <div className={cn('center')}>
           <Text as="div" variant="eyebrow" tone="accent">
             {HERO_TEXT.kicker}
@@ -118,7 +121,7 @@ export const HeroSection = ({
             ))}
           </ul>
         </div>
-        <IllustrationColumn side="end" />
+        {plain ? null : <IllustrationColumn side="end" />}
       </Container>
     </section>
   );
