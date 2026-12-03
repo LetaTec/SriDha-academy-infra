@@ -39,7 +39,22 @@ describe('Content-Security-Policy with Google Analytics', () => {
       'https://checkout.razorpay.com',
       'https://*.razorpay.com',
       'https://www.googletagmanager.com',
+      'https://connect.facebook.net',
     ]);
+  });
+
+  it('lets the Meta Pixel reach only Meta’s two hosts', () => {
+    expect(sourcesOf('connect-src')).toEqual(
+      expect.arrayContaining([
+        'https://www.facebook.com',
+        'https://connect.facebook.net',
+      ]),
+    );
+    expect(sourcesOf('img-src')).toContain('https://www.facebook.com');
+    const metaSources = [...directives.values()]
+      .flat()
+      .filter(source => /facebook/.test(source));
+    expect(metaSources.every(source => !source.includes('*'))).toBe(true);
   });
 
   it('lets measurement requests and image beacons reach only Google’s analytics hosts', () => {
@@ -87,7 +102,9 @@ describe('Content-Security-Policy with Google Analytics', () => {
   });
 
   it('adds no other host to frames or fonts for analytics', () => {
-    expect(sourcesOf('frame-src').join(' ')).not.toMatch(/google|doubleclick/);
+    expect(sourcesOf('frame-src').join(' ')).not.toMatch(
+      /google|doubleclick|facebook/,
+    );
     expect(sourcesOf('font-src').join(' ')).not.toMatch(/analytics|tagmanager/);
   });
 });

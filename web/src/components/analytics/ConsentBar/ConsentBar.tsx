@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import cx from 'classnames/bind';
 
-import { writeConsent } from '@/analytics';
+import { readMetaPixelConfig, writeConsent } from '@/analytics';
 import { Button } from '@components/ui/Button/Button';
 import { Container } from '@components/ui/Container/Container';
 import { Text } from '@components/ui/Text/Text';
@@ -13,8 +13,9 @@ import { useConsentBarVisible } from './useAnalyticsChoice';
 
 const cn = cx.bind(styles);
 
-// Asks once whether analytics may run. Shown only when Google Analytics is
-// configured and consent is required; nothing is loaded before "Accept".
+// Asks once whether analytics may run. Shown only when Google Analytics or
+// the Meta Pixel is configured and consent is required; nothing is loaded
+// before "Accept".
 export const ConsentBar = () => {
   const isVisible = useConsentBarVisible();
   if (!isVisible) return null;
@@ -23,7 +24,10 @@ export const ConsentBar = () => {
     <section className={cn('bar')} aria-label={ANALYTICS_TEXT.regionLabel}>
       <Container className={cn('content')}>
         <Text as="p" variant="small" className={cn('message')}>
-          {ANALYTICS_TEXT.message}.{' '}
+          {readMetaPixelConfig()
+            ? ANALYTICS_TEXT.messageWithMetaPixel
+            : ANALYTICS_TEXT.message}
+          .{' '}
           <Link to={APP_ROUTES.PRIVACY} className={cn('link')}>
             {ANALYTICS_TEXT.privacyLink}
           </Link>

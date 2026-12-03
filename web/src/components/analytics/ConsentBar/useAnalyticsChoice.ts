@@ -2,15 +2,16 @@ import { useSyncExternalStore } from 'react';
 
 import {
   isConsentPromptRequested,
-  readAnalyticsConfig,
+  readTrackingConsentMode,
   readConsent,
   subscribeToConsent,
 } from '@/analytics';
 
-// Whether analytics asks for consent on this site at all: only when it is
-// configured and the owner has not said consent is unnecessary
+// Whether analytics asks for consent on this site at all: only when Google
+// Analytics or the Meta Pixel is configured and the owner has not said
+// consent is unnecessary
 export const analyticsAsksForConsent = () =>
-  readAnalyticsConfig()?.consentMode === 'required';
+  readTrackingConsentMode() === 'required';
 
 // The consent bar is shown while the visitor has made no choice, or when
 // the footer asked for it again. The snapshot is a string so React can
