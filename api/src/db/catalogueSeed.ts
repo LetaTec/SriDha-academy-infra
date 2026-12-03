@@ -292,7 +292,7 @@ const HANDWRITTEN_CATALOGUE: readonly SeedSubject[] = [
   {
     id: 'subject_mathematics',
     slug: 'mathematics',
-    name: 'Mathematics',
+    name: 'Quantitative Aptitude',
     description:
       'Topic-led classes for students building their fundamentals and exam readiness',
     status: 'AVAILABLE',

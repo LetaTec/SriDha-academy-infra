@@ -2370,17 +2370,24 @@ export const MIGRATIONS: readonly Migration[] = [
     `,
   },
   {
-    // The CA exam level is now called by its current ICAI name, "CA
-    // Foundation" (it was "CA-CPT"). Only the level text shown on topic
-    // cards, the ticker and checkout changes: topic ids (which still end in
-    // _ca_cpt), batches, prices, dates, enrolments and payments are untouched,
-    // and payments keep the item description recorded when they were made.
-    // The seed writes the new name too; this brings an existing database in
-    // line without re-running the seed. Safe to run again.
-    // To undo: UPDATE topics SET level = 'CA-CPT' WHERE level = 'CA Foundation';
-    id: '040_ca_foundation_level',
+    // Two names change on the website, nothing else:
+    // - the CA exam level "CA-CPT" is now "CA Foundation" (topics.level);
+    // - the Mathematics subject is now "Quantitative Aptitude" (subjects.name).
+    // Ids (topic ids still end in _ca_cpt, the subject is still
+    // subject_mathematics with slug mathematics), batches, prices, dates,
+    // enrolments and payments are untouched; payments keep the item
+    // description recorded when they were made. The seed writes the new
+    // names too; this brings an existing database in line without re-running
+    // the seed. Safe to run again.
+    // To undo:
+    //   UPDATE topics SET level = 'CA-CPT' WHERE level = 'CA Foundation';
+    //   UPDATE subjects SET name = 'Mathematics'
+    //     WHERE id = 'subject_mathematics' AND name = 'Quantitative Aptitude';
+    id: '040_ca_foundation_and_quantitative_aptitude',
     sql: `
       UPDATE topics SET level = 'CA Foundation' WHERE level = 'CA-CPT';
+      UPDATE subjects SET name = 'Quantitative Aptitude'
+        WHERE id = 'subject_mathematics' AND name = 'Mathematics';
     `,
   },
 ];

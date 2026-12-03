@@ -1388,7 +1388,7 @@ describe('migration 033: topic tests stand on their own', () => {
   });
 });
 
-describe('migration 040: CA-CPT is now CA Foundation', () => {
+describe('migration 040: CA Foundation and Quantitative Aptitude', () => {
   const CA_TOPIC_IDS = [
     'topic_economics_business_cycles_ca_cpt',
     'topic_mathematics_logarithms_ca_cpt',
@@ -1399,10 +1399,16 @@ describe('migration 040: CA-CPT is now CA Foundation', () => {
     const db = await openDatabase(':memory:');
     try {
       // A production database seeded before the rename
-      await seededWithout(db, '040_ca_foundation_level');
+      await seededWithout(db, '040_ca_foundation_and_quantitative_aptitude');
       await db.query(
         "UPDATE topics SET level = 'CA-CPT' WHERE id = ANY($1::text[])",
         [CA_TOPIC_IDS],
+      );
+      await db.query(
+        "UPDATE subjects SET name = 'Mathematics' WHERE id = 'subject_mathematics'",
+      );
+      const subjectsBefore = await db.all<Record<string, unknown>>(
+        'SELECT * FROM subjects ORDER BY id',
       );
       const topicsBefore = await db.all<Record<string, unknown>>(
         'SELECT * FROM topics ORDER BY id',
@@ -1411,7 +1417,7 @@ describe('migration 040: CA-CPT is now CA Foundation', () => {
         'SELECT * FROM batches ORDER BY id',
       );
 
-      await runOnly(db, '040_ca_foundation_level');
+      await runOnly(db, '040_ca_foundation_and_quantitative_aptitude');
 
       const topicsAfter = await db.all<Record<string, unknown>>(
         'SELECT * FROM topics ORDER BY id',
@@ -1439,10 +1445,30 @@ describe('migration 040: CA-CPT is now CA Foundation', () => {
         await db.all('SELECT * FROM batches ORDER BY id'),
         batchesBefore,
       );
+      // The subject: only its name, and no other subject
+      const subjectsAfter = await db.all<Record<string, unknown>>(
+        'SELECT * FROM subjects ORDER BY id',
+      );
+      assert.deepEqual(
+        subjectsAfter.map(subject => ({ ...subject, name: null })),
+        subjectsBefore.map(subject => ({ ...subject, name: null })),
+      );
+      assert.deepEqual(
+        subjectsAfter
+          .filter(
+            subject =>
+              subject.name !==
+              subjectsBefore.find(b => b.id === subject.id)?.name,
+          )
+          .map(subject => [subject.id, subject.slug, subject.name]),
+        [['subject_mathematics', 'mathematics', 'Quantitative Aptitude']],
+      );
 
       // Running it again changes nothing
       await db.exec(
-        MIGRATIONS.find(item => item.id === '040_ca_foundation_level')!.sql,
+        MIGRATIONS.find(
+          item => item.id === '040_ca_foundation_and_quantitative_aptitude',
+        )!.sql,
       );
       assert.deepEqual(
         await db.all('SELECT * FROM topics ORDER BY id'),

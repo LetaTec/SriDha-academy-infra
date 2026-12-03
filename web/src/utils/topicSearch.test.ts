@@ -1,4 +1,4 @@
-import { levelGroupTitle, SUBJECT, subjectLabelAt } from '@constants/topics';
+import { SUBJECT } from '@constants/topics';
 import type { TopicPreview } from '@services/catalogue';
 import { buildTopic } from '@/test/topicCatalogueFixture';
 
@@ -97,48 +97,24 @@ describe('searchTopicPreviews', () => {
   });
 });
 
-describe('CA Foundation naming', () => {
+describe('Quantitative Aptitude naming', () => {
   const maths = (title: string, level: string): TopicPreview => ({
     ...preview(title, level),
     subject: SUBJECT.mathematics,
   });
   const MATHS = [
     maths('Time and work', 'CA Foundation'),
-    maths('Logarithms', 'CA Foundation'),
     maths('Trigonometry', 'Class 10'),
   ];
   const found = (query: string) =>
     searchTopicPreviews(MATHS, query).results.map(item => item.title);
 
-  it('finds the CA Foundation maths topics as Quantitative Aptitude, and only those', () => {
+  it('finds maths topics by the new name and by the old one', () => {
     expect(found('quantitative aptitude')).toEqual([
       'Time and work',
-      'Logarithms',
-    ]);
-  });
-
-  it('still finds every maths topic as Mathematics', () => {
-    expect(found('mathematics')).toEqual([
-      'Time and work',
-      'Logarithms',
       'Trigonometry',
     ]);
-  });
-
-  it('names the subject only where it differs at that level', () => {
-    expect(subjectLabelAt(SUBJECT.mathematics, 'CA Foundation')).toBe(
-      'Quantitative Aptitude',
-    );
-    expect(subjectLabelAt(SUBJECT.mathematics, 'Class 10')).toBe('Mathematics');
-    expect(subjectLabelAt(SUBJECT.economics, 'CA Foundation')).toBe(
-      'Economics',
-    );
-    expect(levelGroupTitle(SUBJECT.mathematics, 'CA Foundation')).toBe(
-      'CA Foundation · Quantitative Aptitude',
-    );
-    expect(levelGroupTitle(SUBJECT.mathematics, 'Class 10')).toBe('Class 10');
-    expect(levelGroupTitle(SUBJECT.economics, 'CA Foundation')).toBe(
-      'CA Foundation',
-    );
+    expect(found('mathematics')).toEqual(['Time and work', 'Trigonometry']);
+    expect(found('maths')).toEqual(['Time and work', 'Trigonometry']);
   });
 });

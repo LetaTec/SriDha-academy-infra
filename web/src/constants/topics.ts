@@ -21,7 +21,7 @@ export const SUBJECT_LABEL: Record<SubjectKey, string> = {
   economics: 'Economics',
   physics: 'Physics',
   chemistry: 'Chemistry',
-  mathematics: 'Mathematics',
+  mathematics: 'Quantitative Aptitude',
   biology: 'Biology',
 };
 
@@ -32,31 +32,8 @@ export const SUBJECT_KEYWORDS: Record<SubjectKey, readonly string[]> = {
   economics: ['Eco', 'Commerce'],
   physics: ['Science'],
   chemistry: ['Science'],
-  mathematics: ['Maths', 'Math'],
+  mathematics: ['Mathematics', 'Maths', 'Math'],
   biology: ['Bio', 'Science'],
-};
-
-// The CA exam level, as the catalogue names it
-export const CA_FOUNDATION_LEVEL = 'CA Foundation';
-
-// A subject that goes by another name at one level: at CA Foundation the
-// mathematics paper is "Quantitative Aptitude". School classes keep the
-// subject's own name.
-const LEVEL_SUBJECT_LABEL: Partial<
-  Record<SubjectKey, Readonly<Record<string, string>>>
-> = {
-  mathematics: { [CA_FOUNDATION_LEVEL]: 'Quantitative Aptitude' },
-};
-
-export const subjectLabelAt = (subject: SubjectKey, level: string) =>
-  LEVEL_SUBJECT_LABEL[subject]?.[level] ?? SUBJECT_LABEL[subject];
-
-// The heading over one level's topics within a subject on the Topics page:
-// the level, and the subject's name there when it differs
-// ("CA Foundation · Quantitative Aptitude")
-export const levelGroupTitle = (subject: SubjectKey, level: string) => {
-  const label = subjectLabelAt(subject, level);
-  return label === SUBJECT_LABEL[subject] ? level : `${level} · ${label}`;
 };
 
 export const SUBJECT_ICON: Record<SubjectKey, IconName> = {
@@ -81,7 +58,7 @@ export const STREAM_LABEL: Record<StreamKey, string> = {
   science: 'Science',
 };
 
-// Mathematics is taught in both streams
+// Quantitative Aptitude (mathematics) is taught in both streams
 export const SUBJECT_STREAMS: Record<SubjectKey, readonly StreamKey[]> = {
   accountancy: [STREAM.commerce],
   businessStudies: [STREAM.commerce],

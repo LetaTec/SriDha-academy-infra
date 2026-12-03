@@ -183,7 +183,7 @@ describe('SampleTestPaper', () => {
       within(subjects)
         .getAllByRole('button')
         .map(button => button.textContent),
-    ).toEqual(['Physics', 'Chemistry', 'Mathematics']);
+    ).toEqual(['Physics', 'Chemistry', 'Quantitative Aptitude']);
     expect(
       within(subjects).getByRole('button', { name: 'Physics' }),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -196,7 +196,7 @@ describe('SampleTestPaper', () => {
     expect(screen.getByText('Answered 0 of 20')).toBeInTheDocument();
 
     fireEvent.click(
-      within(subjects).getByRole('button', { name: 'Mathematics' }),
+      within(subjects).getByRole('button', { name: 'Quantitative Aptitude' }),
     );
     // Each paper is asked of the API first (not written here)
     expect(

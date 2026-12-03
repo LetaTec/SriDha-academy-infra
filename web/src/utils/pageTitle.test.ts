@@ -26,7 +26,7 @@ describe('page titles', () => {
 
   it('names the subject when the Topics page is filtered to one', () => {
     expect(pageTitleFor('/topics', '?subject=mathematics')).toBe(
-      'SriDha Academy | Mathematics',
+      'SriDha Academy | Quantitative Aptitude',
     );
     expect(pageTitleFor('/topics', '?subject=accountancy&class=11')).toBe(
       'SriDha Academy | Accountancy',
