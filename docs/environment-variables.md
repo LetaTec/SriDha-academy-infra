@@ -58,6 +58,7 @@ Configure these in the Cloudflare Pages Dashboard under **Settings** → **Envir
 | `VITE_SENTRY_DSN`        | Frontend | Optional                   | none          | Sentry DSN for browser errors, read at build time (`web/.env.example`). Unset: nothing is sent and Sentry is not downloaded. A DSN is not a secret, but use a separate Sentry project from the API.                        |
 | `VITE_GA_MEASUREMENT_ID` | Frontend | Optional                   | none          | GA4 Measurement ID (`G-TJ2WX8BWE7`), read at build time. Unset: analytics is off. Public by nature, not a secret. See `docs/analytics/GA4_IMPLEMENTATION.md`.                                                              |
 | `VITE_GA_CONSENT_MODE`   | Frontend | Optional                   | `required`    | `required`: nothing loads until the visitor accepts. `not_required`: loads without asking (legal sign-off first).                                                                                                          |
+| `VITE_META_PIXEL_ID`     | Frontend | Optional                   | none          | Meta Pixel ID (digits only), read at build time. Unset: the Pixel is off. Shares the `VITE_GA_CONSENT_MODE` choice. Public, not a secret. See `docs/analytics/META_PIXEL.md`.                                              |
 
 ---
 

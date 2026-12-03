@@ -228,9 +228,9 @@ export const POLICY_CONTENT: Record<PolicyKey, PolicyContent> = {
     eyebrow: 'SriDha Academy / Privacy',
     title: 'Privacy',
     titleEmphasis: 'policy.',
-    updated: 'Last updated 2 December 2026',
+    updated: 'Last updated 3 December 2026',
     intro:
-      'What SriDha Academy collects, why, and the choices you have, including how Google Analytics is used on this website.',
+      'What SriDha Academy collects, why, and the choices you have, including how Google Analytics and the Meta Pixel are used on this website.',
     sections: [
       {
         heading: 'What we collect',
@@ -259,9 +259,17 @@ export const POLICY_CONTENT: Record<PolicyKey, PolicyContent> = {
         ],
       },
       {
+        heading: 'Meta Pixel',
+        paragraphs: [
+          'We advertise on Facebook and Instagram. With your permission, we use the Meta Pixel to see which of those ads bring students to SriDha Academy and to show our ads to people likely to be interested. It uses the same choice as Google Analytics: nothing is loaded from Meta and no Meta cookie is set until you choose Accept analytics.',
+          'If you accept, we tell Meta when you view a page or a topic, start a checkout, go on to pay, complete a payment (its amount and payment reference) and create an account. Meta also receives the address of the page and the technical details any website sends, such as your browser and IP address, and may link this to your Facebook or Instagram account if you have one.',
+          'We never send your name, email address, phone number, password, or any card, UPI or bank details to Meta, and nothing is sent from sign-in, password reset or staff pages. Meta Platforms acts as an independent controller of the data it receives and may process it outside India, under its own privacy policy.',
+        ],
+      },
+      {
         heading: 'Cookies and storage used for analytics',
         paragraphs: [
-          'Only after you accept, Google Analytics sets the cookies _ga and _ga_TJ2WX8BWE7 in your browser to tell visits apart. Your browser also keeps three entries of ours in local storage:',
+          'Only after you accept, Google Analytics sets the cookies _ga and _ga_TJ2WX8BWE7, and the Meta Pixel the cookies _fbp and _fbc, in your browser to tell visits apart. Your browser also keeps three entries of ours in local storage:',
         ],
         items: [
           'sridha.analytics.consent: your choice, so we do not ask again on every visit',
@@ -275,7 +283,7 @@ export const POLICY_CONTENT: Record<PolicyKey, PolicyContent> = {
       {
         heading: 'Your choices',
         paragraphs: [
-          'You can use SriDha Academy without accepting analytics. You can change your mind at any time with Analytics choices at the foot of every page. Choosing No thanks stops analytics immediately, deletes the Google Analytics cookies we can reach, and removes the stored campaign and payment references.',
+          'You can use SriDha Academy without accepting analytics. You can change your mind at any time with Analytics choices at the foot of every page. Choosing No thanks stops analytics and the Meta Pixel immediately, deletes the Google Analytics and Meta cookies we can reach, and removes the stored campaign and payment references.',
           'Your browser settings can also block or delete cookies and local storage. To ask about your data, or to ask us to correct or delete it, write to us:',
           SUPPORT_EMAIL,
         ],

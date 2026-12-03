@@ -16,6 +16,9 @@ export type AnalyticsConfig = {
   consentMode: ConsentMode;
 };
 
+const readConsentMode = (value: string | undefined): ConsentMode =>
+  value?.trim() === 'not_required' ? 'not_required' : 'required';
+
 export const readAnalyticsConfig = (
   env: Pick<
     ImportMetaEnv,
@@ -28,9 +31,32 @@ export const readAnalyticsConfig = (
   }
   return {
     measurementId,
-    consentMode:
-      env.VITE_GA_CONSENT_MODE?.trim() === 'not_required'
-        ? 'not_required'
-        : 'required',
+    consentMode: readConsentMode(env.VITE_GA_CONSENT_MODE),
   };
 };
+
+// A Meta Pixel ID is a number of 15 or 16 digits. Anything else (a pasted
+// script, a URL, a typo) is refused, so a bad value turns the Pixel off.
+const META_PIXEL_ID_PATTERN = /^\d{10,20}$/;
+
+export type MetaPixelConfig = { pixelId: string };
+
+export const readMetaPixelConfig = (
+  env: Pick<ImportMetaEnv, 'VITE_META_PIXEL_ID'> = import.meta.env,
+): MetaPixelConfig | null => {
+  const pixelId = env.VITE_META_PIXEL_ID?.trim();
+  return pixelId && META_PIXEL_ID_PATTERN.test(pixelId) ? { pixelId } : null;
+};
+
+// Whether the visitor must accept first, for everything that measures the
+// site (Google Analytics and the Meta Pixel share one choice). Null when
+// neither is configured: then nothing runs and no consent bar is shown.
+export const readTrackingConsentMode = (
+  env: Pick<
+    ImportMetaEnv,
+    'VITE_GA_MEASUREMENT_ID' | 'VITE_GA_CONSENT_MODE' | 'VITE_META_PIXEL_ID'
+  > = import.meta.env,
+): ConsentMode | null =>
+  readAnalyticsConfig(env) || readMetaPixelConfig(env)
+    ? readConsentMode(env.VITE_GA_CONSENT_MODE)
+    : null;

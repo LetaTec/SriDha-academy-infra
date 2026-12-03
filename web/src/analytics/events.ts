@@ -4,6 +4,7 @@
 // required, consented to) and removes anything that looks personal.
 
 import { attributionParams } from './attribution';
+import { isMetaPixelActive, sendMetaEvent } from './metaPixel';
 import { claimPurchase } from './purchaseDedupe';
 import { scrubObject, type EventValue } from './scrub';
 
@@ -15,7 +16,8 @@ export const setAnalyticsActive = (next: boolean) => {
   active = next;
 };
 
-export const isAnalyticsActive = () => active;
+// True while anything is measuring: Google Analytics or the Meta Pixel
+export const isAnalyticsActive = () => active || isMetaPixelActive();
 
 type EventParams = { [key: string]: EventValue };
 
@@ -24,9 +26,21 @@ type EventParams = { [key: string]: EventValue };
 // payment that has just succeeded is never reported to the student as an
 // error.
 export const sendEvent = (name: string, params: EventParams = {}) => {
+  let clean: EventParams;
   try {
-    if (!active || typeof window.gtag !== 'function') return;
-    window.gtag('event', name, scrubObject(params));
+    clean = scrubObject(params);
+  } catch {
+    return;
+  }
+  try {
+    if (active && typeof window.gtag === 'function') {
+      window.gtag('event', name, clean);
+    }
+  } catch {
+    // nothing to do
+  }
+  try {
+    sendMetaEvent(name, clean);
   } catch {
     // nothing to do
   }
@@ -184,7 +198,7 @@ export const trackPurchase = (purchase: {
   // A coupon's code, if one was used (none exists yet)
   coupon?: string;
 }) => {
-  if (!active) return false;
+  if (!isAnalyticsActive()) return false;
   if (!claimPurchase(purchase.transactionId)) return false;
   sendEvent('purchase', {
     transaction_id: purchase.transactionId,
