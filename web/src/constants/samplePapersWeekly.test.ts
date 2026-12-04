@@ -50,7 +50,7 @@ describe.each([100, 101])('the free papers written for paper week %i', week => {
 });
 
 describe('JEE Week 101 Physics additions', () => {
-  it('ends with the five 2020 Paper 1 questions and their correct answers', () => {
+  it('ends with five reworded 2020 Chemistry question adaptations', () => {
     const paper = findSamplePaperForWeek('jee', 'physics', 101)!;
     const finalQuestions = paper.slice(-5);
 
@@ -80,6 +80,41 @@ describe('JEE Week 101 Physics additions', () => {
       expect.stringContaining('Angular impulse'),
       expect.stringContaining('wavefront'),
       expect.stringContaining('0.35 m'),
+    ]);
+  });
+});
+
+describe('JEE Week 101 Chemistry additions', () => {
+  it('ends with the five 2020 Paper 1 questions and their correct answers', () => {
+    const paper = findSamplePaperForWeek('jee', 'chemistry', 101)!;
+    const finalQuestions = paper.slice(-5);
+
+    expect(finalQuestions.map(question => question.prompt)).toEqual([
+      expect.stringContaining('produces O₂'),
+      expect.stringContaining('chloride precipitate'),
+      expect.stringContaining('Newman projections'),
+      expect.stringContaining('pi bonds'),
+      expect.stringContaining('D-erythrose'),
+    ]);
+    expect(
+      finalQuestions.map(
+        question =>
+          question.options.find(option => option.key === question.answer)
+            ?.label,
+      ),
+    ).toEqual([
+      'KO₂',
+      'Ag⁺ and Pb²⁺',
+      'Conformations of the same molecule',
+      '5',
+      '2',
+    ]);
+    expect(finalQuestions.map(question => question.explanation)).toEqual([
+      expect.stringContaining('O₂'),
+      expect.stringContaining('AgCl'),
+      expect.stringContaining('molecular identity'),
+      expect.stringContaining('1 + 2 + 2'),
+      expect.stringContaining('enantiomer'),
     ]);
   });
 });
