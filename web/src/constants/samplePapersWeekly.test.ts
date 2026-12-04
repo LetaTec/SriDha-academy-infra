@@ -48,3 +48,38 @@ describe.each([100, 101])('the free papers written for paper week %i', week => {
     expect(findSamplePaperForWeek('class11', 'physics', 99)).toBeNull();
   });
 });
+
+describe('JEE Week 101 Physics additions', () => {
+  it('ends with the five 2020 Paper 1 questions and their correct answers', () => {
+    const paper = findSamplePaperForWeek('jee', 'physics', 101)!;
+    const finalQuestions = paper.slice(-5);
+
+    expect(finalQuestions.map(question => question.prompt)).toEqual([
+      expect.stringContaining('bar magnet'),
+      expect.stringContaining('roller'),
+      expect.stringContaining('angular momentum'),
+      expect.stringContaining('wavefront'),
+      expect.stringContaining('kerosene'),
+    ]);
+    expect(
+      finalQuestions.map(
+        question =>
+          question.options.find(option => option.key === question.answer)
+            ?.label,
+      ),
+    ).toEqual([
+      'In the same direction as the magnet',
+      '75 cm',
+      'πNQB₀R²',
+      'The centre',
+      '35/33',
+    ]);
+    expect(finalQuestions.map(question => question.explanation)).toEqual([
+      expect.stringContaining('Eddy currents'),
+      expect.stringContaining('75 cm'),
+      expect.stringContaining('Angular impulse'),
+      expect.stringContaining('wavefront'),
+      expect.stringContaining('0.35 m'),
+    ]);
+  });
+});
