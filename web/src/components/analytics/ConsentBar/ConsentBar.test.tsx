@@ -20,9 +20,9 @@ afterEach(() => {
   clearConsent();
 });
 
-const stubAnalytics = (mode?: string) => {
+const stubAnalytics = (mode = 'required') => {
   vi.stubEnv('VITE_GA_MEASUREMENT_ID', ID);
-  vi.stubEnv('VITE_GA_CONSENT_MODE', mode ?? '');
+  vi.stubEnv('VITE_GA_CONSENT_MODE', mode);
 };
 
 describe('ConsentBar', () => {
@@ -33,8 +33,8 @@ describe('ConsentBar', () => {
     ).toBeNull();
   });
 
-  it('is not shown when consent is not required', () => {
-    stubAnalytics('not_required');
+  it('is not shown by default when analytics is configured', () => {
+    stubAnalytics('');
     render(<ConsentBar />, { wrapper: MemoryRouter });
     expect(
       screen.queryByRole('region', { name: 'Analytics choice' }),
