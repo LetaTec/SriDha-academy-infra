@@ -39,6 +39,9 @@ const AiTestPage = () => {
           <br />
           <em>{TEXT.titleEmphasis}</em>
         </Heading>
+        <Text as="p" variant="small" tone="muted">
+          {TEXT.weeklyUpdate}
+        </Text>
       </div>
 
       <div className={cn('paper')}>

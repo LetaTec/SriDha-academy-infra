@@ -313,6 +313,7 @@ export const AI_TEST_PAGE_TEXT = {
   eyebrow: 'Test Paper',
   title: 'Practise with',
   titleEmphasis: 'test papers.',
+  weeklyUpdate: 'New papers added every Wednesday',
   note: 'AI papers made for each student are on the way',
   // The paper opens on the board and entrance exam questions
   initialTrack: 'class12',

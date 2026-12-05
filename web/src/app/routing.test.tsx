@@ -848,13 +848,15 @@ describe('app routing', () => {
       vi.mocked(getCurrentSession).mockResolvedValue(student);
       renderApp('/ai-test');
 
-      expect(
-        await screen.findByRole(
-          'heading',
-          { level: 1, name: /test papers/ },
-          { timeout: LAZY_PAGE_TIMEOUT_MS },
-        ),
-      ).toBeInTheDocument();
+      const heading = await screen.findByRole(
+        'heading',
+        { level: 1, name: /test papers/ },
+        { timeout: LAZY_PAGE_TIMEOUT_MS },
+      );
+      expect(heading).toBeInTheDocument();
+      expect(heading.parentElement).toHaveTextContent(
+        'New papers added every Wednesday',
+      );
       const paper = screen.getByRole('region', { name: 'Sample test paper' });
       expect(
         within(paper).getByRole('button', { name: 'Class 12' }),
