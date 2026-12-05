@@ -67,17 +67,18 @@ Configure environment variables in Cloudflare Pages under **Settings** → **Env
 
 ### Production Variables
 
-| Variable Name  | Required             | Example Value                      | Description                                                                         |
-| :------------- | :------------------- | :--------------------------------- | :---------------------------------------------------------------------------------- |
-| `NODE_VERSION` | Recommended          | owner decision (`24` per `.nvmrc`) | Node.js version for the Cloudflare Pages build container. Must satisfy `>=22.13.0`. |
-| `VITE_API_URL` | Optional (at launch) | `https://api.yourdomain.com/api`   | Full URL of the production API. If unset, defaults to `/api`.                       |
+| Variable Name          | Required             | Example Value                      | Description                                                                                                |
+| :--------------------- | :------------------- | :--------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `NODE_VERSION`         | Recommended          | owner decision (`24` per `.nvmrc`) | Node.js version for the Cloudflare Pages build container. Must satisfy `>=22.13.0`.                        |
+| `VITE_API_URL`         | Optional (at launch) | `https://api.yourdomain.com/api`   | Full URL of the production API. If unset, defaults to `/api`.                                              |
+| `VITE_GA_CONSENT_MODE` | Optional             | `not_required`                     | Default: load configured analytics without a consent prompt. Set to `required` to wait for visitor opt-in. |
 
 ### Critical Security Rule: No Secrets in `VITE_*`
 
 All variables prefixed with `VITE_` are baked directly into public client JavaScript bundles during `npm run build`.
 
 - **Never** store secrets (database passwords, private keys, API secrets) in `VITE_*` variables.
-- The frontend only needs `VITE_API_URL`.
+- Analytics identifiers and consent mode are public build-time settings, not secrets.
 
 ### Handling Unset Production API URL
 
