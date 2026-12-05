@@ -7,8 +7,8 @@ interface ImportMetaEnv {
   // Google Analytics 4 Measurement ID (G-XXXXXXXXXX). Without it analytics
   // is off: no script, no storage, no consent bar.
   readonly VITE_GA_MEASUREMENT_ID?: string;
-  // "required" (default): nothing runs until the visitor accepts.
-  // "not_required": analytics runs for everyone, with no consent bar.
+  // Defaults to "not_required": analytics runs for everyone, with no consent bar.
+  // Set to "required" to wait for visitor opt-in.
   readonly VITE_GA_CONSENT_MODE?: string;
   // Meta Pixel ID (digits only), for Facebook and Instagram ads. Without it
   // the Pixel is off. It follows the same consent choice as analytics.

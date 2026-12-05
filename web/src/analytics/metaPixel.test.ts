@@ -113,7 +113,7 @@ afterEach(() => {
 
 const configure = ({
   google = false,
-  consentMode = '',
+  consentMode = 'required',
 }: { google?: boolean; consentMode?: string } = {}) => {
   vi.stubEnv('VITE_META_PIXEL_ID', PIXEL_ID);
   vi.stubEnv('VITE_GA_MEASUREMENT_ID', google ? MEASUREMENT_ID : '');
@@ -138,11 +138,17 @@ describe('Meta Pixel configuration', () => {
     ).toEqual({ pixelId: PIXEL_ID });
   });
 
-  it('asks for consent when only the Pixel is configured', () => {
+  it('does not require consent by default when only the Pixel is configured', () => {
     expect(readTrackingConsentMode({})).toBeNull();
     expect(readTrackingConsentMode({ VITE_META_PIXEL_ID: PIXEL_ID })).toBe(
-      'required',
+      'not_required',
     );
+    expect(
+      readTrackingConsentMode({
+        VITE_META_PIXEL_ID: PIXEL_ID,
+        VITE_GA_CONSENT_MODE: 'required',
+      }),
+    ).toBe('required');
     expect(
       readTrackingConsentMode({
         VITE_META_PIXEL_ID: PIXEL_ID,

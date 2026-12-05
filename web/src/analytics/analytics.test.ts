@@ -116,7 +116,7 @@ afterEach(() => {
 
 const configure = (consentMode?: 'required' | 'not_required') => {
   vi.stubEnv('VITE_GA_MEASUREMENT_ID', MEASUREMENT_ID);
-  vi.stubEnv('VITE_GA_CONSENT_MODE', consentMode ?? '');
+  vi.stubEnv('VITE_GA_CONSENT_MODE', consentMode ?? 'required');
 };
 
 describe('configuration', () => {
@@ -141,16 +141,22 @@ describe('configuration', () => {
     }
   });
 
-  it('asks for consent unless told it is not required', () => {
+  it('does not require consent by default and supports explicit opt-in mode', () => {
     expect(
       readAnalyticsConfig({ VITE_GA_MEASUREMENT_ID: MEASUREMENT_ID }),
-    ).toEqual({ measurementId: MEASUREMENT_ID, consentMode: 'required' });
+    ).toEqual({ measurementId: MEASUREMENT_ID, consentMode: 'not_required' });
     expect(
       readAnalyticsConfig({
         VITE_GA_MEASUREMENT_ID: MEASUREMENT_ID,
         VITE_GA_CONSENT_MODE: 'not_required',
       })?.consentMode,
     ).toBe('not_required');
+    expect(
+      readAnalyticsConfig({
+        VITE_GA_MEASUREMENT_ID: MEASUREMENT_ID,
+        VITE_GA_CONSENT_MODE: 'required',
+      })?.consentMode,
+    ).toBe('required');
     // A typo never lowers the protection
     expect(
       readAnalyticsConfig({
@@ -314,8 +320,9 @@ describe('start-up and consent', () => {
     stop?.();
   });
 
-  it('runs for everyone, with no choice needed, when consent is not required', () => {
-    configure('not_required');
+  it('runs for everyone by default when no consent mode is set', () => {
+    vi.stubEnv('VITE_GA_MEASUREMENT_ID', MEASUREMENT_ID);
+    vi.stubEnv('VITE_GA_CONSENT_MODE', '');
     const { router } = fakeRouter('/');
     const stop = begin(router);
 

@@ -6,9 +6,9 @@
 // so a bad value turns analytics off instead of loading something unknown.
 const MEASUREMENT_ID_PATTERN = /^G-[A-Z0-9]{6,20}$/;
 
-// required: nothing is loaded or stored until the visitor accepts (the
-// default). not_required: analytics runs for everyone, with no consent bar.
-// The second is only for when the owner has decided no consent is needed.
+// required: nothing is loaded or stored until the visitor accepts.
+// not_required: analytics runs for everyone, with no consent bar (the
+// default). Unknown values keep the consent bar enabled.
 export type ConsentMode = 'required' | 'not_required';
 
 export type AnalyticsConfig = {
@@ -16,8 +16,11 @@ export type AnalyticsConfig = {
   consentMode: ConsentMode;
 };
 
-const readConsentMode = (value: string | undefined): ConsentMode =>
-  value?.trim() === 'not_required' ? 'not_required' : 'required';
+const readConsentMode = (value: string | undefined): ConsentMode => {
+  const consentMode = value?.trim();
+  if (consentMode === 'not_required' || !consentMode) return 'not_required';
+  return 'required';
+};
 
 export const readAnalyticsConfig = (
   env: Pick<
